@@ -12,6 +12,16 @@ Las páginas derivadas (decisiones, correcciones, cambios) se REGENERAN desde lo
 cambios.jsonl, tandas/): son idempotentes. Nada aquí frena al notario ni a una etapa: cualquier fallo se ignora.
 Los números no se copian: se enlazan (datos/, informes, encargos).
 
+Hechos sueltos (agentes, coordinadora), con reglas tomadas del quickstart Knowledge Wiki de Anthropic:
+  hseo_wiki.py apuntar <web> <página> "<hecho>" --fuente <URL|encargo|decisión de <persona> por <canal>>
+               [--sustituye "<texto anterior>"] [--conflicto "<fuente A frente a fuente B>"]
+    · cada hecho lleva procedencia y fecha; al sustituir uno se conserva la historia («era así hasta <fecha>»);
+    · una decisión registrada por una persona no la cambia una inferencia ni una búsqueda sin resultados: solo otra
+      decisión de una persona o una marca «CONFLICTO:» con las dos fuentes (que no borra nada);
+    · tras escribir se vuelve a leer, y la página queda en index.md.
+  hseo_wiki.py revisar <web>   avisos sin modelo: hechos sin procedencia, páginas huérfanas o enlaces rotos en el índice
+                               (las páginas antiguas solo dan aviso, nunca error)
+
   hseo_wiki.py sembrar <web>   ·   hseo_wiki.py para <web> <etapa>
 """
 from __future__ import annotations
@@ -98,6 +108,8 @@ def escribir(slug: str, nombre: str, cuerpo: str, fuentes: list | None = None, n
         if f.exists() and f.read_text(errors="replace").split("\n---\n", 1)[-1] == nuevo.split("\n---\n", 1)[-1]:
             return True   # sin cambios
         f.write_text(nuevo)
+        if f.read_text(errors="replace") != nuevo:   # se vuelve a leer: lo escrito es lo que queda
+            return False
         idx = w / "index.md"
         s = idx.read_text(errors="replace") if idx.exists() else f"# Wiki\n\n## Concepts\n"
         if f"[[{nombre}]]" not in s:
@@ -212,9 +224,11 @@ def sembrar(slug: str) -> list:
     try:   # el SCHEMA de la web conoce las páginas fijas
         sch = _wiki(slug) / "SCHEMA.md"
         plantilla = (AQUI.parent.parent / "encargado" / "wiki" / "SCHEMA.md").read_text()
-        seccion = plantilla[plantilla.index("## Fixed pages"):]
-        if sch.exists() and "## Fixed pages" not in sch.read_text():
-            sch.write_text(sch.read_text().rstrip() + "\n\n" + seccion)
+        for cab, hasta in (("## Facts: provenance", "## Fixed pages"), ("## Fixed pages", None)):
+            ini = plantilla.index(cab)
+            seccion = plantilla[ini:plantilla.index(hasta)] if hasta else plantilla[ini:]
+            if sch.exists() and cab not in sch.read_text():
+                sch.write_text(sch.read_text().rstrip() + "\n\n" + seccion.rstrip() + "\n")
     except (OSError, ValueError):
         pass
     regenerar_negocio(slug); hecho.append("negocio")
@@ -228,12 +242,137 @@ def sembrar(slug: str) -> list:
     return hecho
 
 
+# ── hechos sueltos con procedencia, historia y respeto a las decisiones humanas ────────────────────────────────────
+HECHOS = "## Hechos"
+_HUMANA = re.compile(r"^decisi[oó]n de \S.+", re.I)                   # «decisión de Andrés por correo»
+_DEBIL = re.compile(r"inferencia|deducci[oó]n|b[uú]squeda sin resultados|no (se )?encontr|sin resultados", re.I)
+_PROCEDENCIA = re.compile(r"_\(fuente: .+? · \d{4}-\d{2}-\d{2}\)_")
+FIJAS_DE_PERSONA = {"decisiones", "correcciones"}
+
+
+def _nombre(pagina: str) -> str:
+    n = re.sub(r"[^a-z0-9-]+", "-", pagina.lower().removesuffix(".md").split("/")[-1]).strip("-")
+    if not n:
+        raise B.Rechazo("nombre de página vacío")
+    return n
+
+
+def _es_de_decision(nombre: str, texto: str) -> bool:
+    """Página que guarda decisiones de una persona: las fijas de puertas, las «decision-*» o con la etiqueta decision."""
+    if nombre in FIJAS_DE_PERSONA or nombre.startswith("decision"):
+        return True
+    m = re.search(r"^tags: \[(.*?)\]", texto, re.M)
+    return bool(m and "decision" in [x.strip() for x in m.group(1).split(",")])
+
+
+def apuntar(slug: str, pagina: str, hecho: str, fuente: str, sustituye: str = "", conflicto: str = "") -> str:
+    """Añade un hecho con su procedencia y fecha a concepts/<página>.md. Devuelve qué hizo; lanza Rechazo si no debe."""
+    w = _wiki(slug)
+    if not w.is_dir():
+        raise B.Rechazo(f"{slug} no tiene memoria (wiki/)")
+    nombre, hecho, fuente = _nombre(pagina), " ".join(str(hecho).split()), " ".join(str(fuente).split())
+    if nombre in PAGINAS:
+        raise B.Rechazo(f"«{nombre}» la escribe hermes-seo sola (se regenera): apunta en una página propia y enlázala")
+    if not hecho:
+        raise B.Rechazo("falta el hecho")
+    if not fuente:
+        raise B.Rechazo("todo hecho necesita su procedencia (--fuente: URL, encargo, informe o «decisión de <persona> por <canal>»)")
+    f = w / "concepts" / f"{nombre}.md"
+    texto = f.read_text(errors="replace") if f.exists() else ""
+    humana = bool(_HUMANA.match(fuente))
+    linea = f"- {hecho} _(fuente: {fuente} · {_hoy()})_"
+    if _es_de_decision(nombre, texto) and not humana and not conflicto:
+        raise B.Rechazo(f"«{nombre}» guarda decisiones de una persona: solo la cambia otra decisión de una persona "
+                        "(--fuente «decisión de <persona> por <canal>») o una marca --conflicto con las dos fuentes")
+    if sustituye:
+        viejas = [l for l in texto.splitlines() if l.startswith("- ") and sustituye in l and not l.startswith("- ~~")]
+        if not viejas:
+            raise B.Rechazo(f"no encuentro en «{nombre}» el hecho a sustituir: «{sustituye[:80]}»")
+        vieja = viejas[0]
+        if re.search(r"fuente: decisi[oó]n de ", vieja, re.I) and not humana and not conflicto:
+            raise B.Rechazo("eso lo decidió una persona: no lo anula una inferencia ni una búsqueda; usa --conflicto con las dos fuentes")
+        if _DEBIL.search(fuente) and not conflicto:
+            raise B.Rechazo("una inferencia o una búsqueda sin resultados no sustituye un hecho con fuente: usa --conflicto")
+    if conflicto:
+        # un conflicto no borra nada: queda escrito al lado, con las dos fuentes, para que lo resuelva una persona
+        linea = f"- CONFLICTO: {hecho} _(fuente: {fuente} · {_hoy()})_ — {' '.join(conflicto.split())}"
+    if not texto:
+        titulo = hecho[:60] if nombre.startswith("hecho") else nombre.replace("-", " ").capitalize()
+        texto = (f"---\ntitle: {titulo}\ncreated: {_hoy()}\nupdated: {_hoy()}\ntype: concept\ntags: []\n"
+                 f"sources: [{fuente}]\nconfidence: medium\n---\n\n# {titulo}\n\nEnlaces: [[index]] · [[negocio]]\n\n{HECHOS}\n")
+    if HECHOS not in texto:
+        texto = texto.rstrip() + f"\n\n{HECHOS}\n"
+    if sustituye and not conflicto:
+        texto = texto.replace(vieja, f"- ~~{vieja[2:]}~~ _(era así hasta {_hoy()}; lo sustituye el de abajo)_", 1)
+    texto = re.sub(r"^updated: \S+", f"updated: {_hoy()}", texto, count=1, flags=re.M)
+    cab, cuerpo = texto.split(HECHOS, 1)
+    previas = cuerpo.strip("\n")
+    texto = cab + HECHOS + "\n" + (previas + "\n" if previas else "") + linea + "\n"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(texto)
+    if linea not in f.read_text(errors="replace"):   # se vuelve a leer
+        raise B.Rechazo(f"no se pudo comprobar lo escrito en «{nombre}»")
+    idx = w / "index.md"
+    s = idx.read_text(errors="replace") if idx.exists() else "# Wiki\n\n## Concepts\n"
+    if f"[[{nombre}]]" not in s:
+        l = f"- [[{nombre}]] — {nombre.replace('-', ' ')}"
+        s = s.replace("## Concepts\n", f"## Concepts\n{l}\n", 1) if "## Concepts\n" in s else s.rstrip() + f"\n\n## Concepts\n{l}\n"
+        idx.write_text(s)
+    que = "conflicto" if conflicto else ("sustituido" if sustituye else "hecho")
+    with open(w / "log.md", "a") as lg:
+        lg.write(f"- {_hoy()} · {que} ({fuente[:60]}) → [[{nombre}]]\n")
+    _git(w, f"hermes-seo: {que} en {nombre}")
+    return f"{que} en {nombre}"
+
+
+def revisar(slug: str) -> list:
+    """Avisos (nunca errores): hechos sin procedencia, páginas fuera del índice y enlaces del índice que no existen."""
+    w = _wiki(slug)
+    if not w.is_dir():
+        return []
+    avisos = []
+    idx = (w / "index.md").read_text(errors="replace") if (w / "index.md").exists() else ""
+    enlazadas = set(re.findall(r"\[\[([^\]|#]+)", idx))
+    paginas = {f.stem: f for f in (w / "concepts").glob("*.md")} if (w / "concepts").is_dir() else {}
+    for n, f in sorted(paginas.items()):
+        if n not in enlazadas:
+            avisos.append(f"{n}: no está en index.md (página huérfana)")
+        if n in PAGINAS:
+            continue
+        s = f.read_text(errors="replace")
+        if not re.search(r"^sources: \[\s*\S", s, re.M):
+            avisos.append(f"{n}: sin «sources» en la cabecera")
+        if HECHOS in s:
+            sin = [l for l in s.split(HECHOS, 1)[1].splitlines()
+                   if l.startswith("- ") and not l.startswith("- ~~") and not _PROCEDENCIA.search(l)]
+            if sin:
+                avisos.append(f"{n}: {len(sin)} hecho(s) sin procedencia y fecha (p. ej. «{sin[0][2:70]}»)")
+    for n in sorted(enlazadas - set(paginas) - {"index", "log"}):
+        if not any((w / d / f"{n}.md").exists() for d in ("", "entities", "comparisons", "queries", "summaries", "_archive")):
+            avisos.append(f"index.md enlaza [[{n}]], que no existe")
+    return avisos
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a[:1] == ["sembrar"] and len(a) == 2:
         print("Sembrado: " + ", ".join(sembrar(a[1])))
     elif a[:1] == ["para"] and len(a) == 3:
         print(para_etapa(a[1], a[2]))
+    elif a[:1] == ["revisar"] and len(a) == 2:
+        av = revisar(a[1])
+        print("\n".join(f"⚠️ {x}" for x in av) or f"✅ memoria de {a[1]}: sin avisos")
+    elif a[:1] == ["apuntar"] and len(a) >= 4:
+        import argparse
+        ap = argparse.ArgumentParser(prog="hseo_wiki.py apuntar")
+        ap.add_argument("web"); ap.add_argument("pagina"); ap.add_argument("hecho")
+        ap.add_argument("--fuente", required=True); ap.add_argument("--sustituye", default=""); ap.add_argument("--conflicto", default="")
+        x = ap.parse_args(a[1:])
+        try:
+            print(apuntar(x.web, x.pagina, x.hecho, x.fuente, x.sustituye, x.conflicto))
+        except B.Rechazo as e:
+            print(f"⛔ {e}", file=sys.stderr)
+            sys.exit(2)
     else:
         print(__doc__, file=sys.stderr)
         sys.exit(2)
