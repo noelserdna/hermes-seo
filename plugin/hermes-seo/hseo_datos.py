@@ -145,6 +145,16 @@ def recoger(slug: str, hoy: date | None = None) -> list:
         avanzar_aterrizaje(slug)
     except Exception as e:   # noqa: BLE001
         fallos.append(f"lista de pasos: {str(e)[:150]}")
+    try:   # calendario de actualizaciones de Google (global; se descarga como mucho una vez cada 20 h) y su página en la
+        # memoria de la web. Un fallo de red no se avisa: se queda la copia anterior y se apunta en recogidas.jsonl
+        G = _cargar("hseo_google")
+        g = G.actualizar()
+        if g:
+            B.anotar(C.carpeta(slug) / "datos" / "recogidas.jsonl", {"ts": B.ahora(), "aviso": g})
+        _cargar("hseo_wiki").escribir(slug, "actualizaciones-google", G.wiki_texto(), ["status.search.google.com"],
+                                      "calendario de actualizaciones de Google")
+    except Exception:   # noqa: BLE001
+        pass
     try:   # veredicto (sin modelo) de las tandas cuya ventana ya acabó
         _cargar("hseo_tandas").vencidas(slug)
     except Exception as e:   # noqa: BLE001
@@ -346,6 +356,12 @@ def comparar(slug: str, cambio_id: str, dias: int = 28) -> dict:
     urls = [u for u in ([cambio.get("url")] + (cambio.get("urls") or [])) if u]
     out = {"cambio": cambio, "listo": True, "web": {"antes": _suma(con, *a), "despues": _suma(con, *d)},
            "urls": {u: {"antes": _suma(con, *a, pagina=u), "despues": _suma(con, *d, pagina=u)} for u in urls}}
+    try:   # una actualización de Google en la ventana medida invalida el «antes y después» como prueba de nuestro cambio
+        G = _cargar("hseo_google")
+        out["actualizaciones_google"] = G.solapes(a[0], d[1])
+        out["aviso_google"] = G.aviso(a[0], d[1])
+    except Exception:   # noqa: BLE001
+        pass
     con.close()
     return out
 

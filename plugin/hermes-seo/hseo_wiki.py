@@ -47,14 +47,15 @@ PAGINAS = {   # nombre → (título, etiquetas)
     "decisiones": ("Decisiones en las puertas", ["decision"]),
     "correcciones": ("Correcciones pedidas por la persona", ["decision", "leccion"]),
     "cambios-y-veredictos": ("Cambios publicados y veredictos", ["hipotesis", "resultado"]),
+    "actualizaciones-google": ("Actualizaciones de Google", ["google", "algoritmo", "medicion"]),
 }
 LEE = {   # qué páginas recibe cada etapa (por id de etapa); el resto, «negocio»
     "investigar": ["negocio", "mapa-tematico", "correcciones"], "redactar": ["negocio", "mapa-tematico", "correcciones"],
-    "aplicar-cambio": ["negocio", "mapa-tematico", "correcciones"], "analizar-cambio": ["negocio", "mapa-tematico", "cambios-y-veredictos"],
-    "plan-tanda": ["negocio", "mapa-tematico", "cambios-y-veredictos"],
+    "aplicar-cambio": ["negocio", "mapa-tematico", "correcciones"], "analizar-cambio": ["negocio", "mapa-tematico", "cambios-y-veredictos", "actualizaciones-google"],
+    "plan-tanda": ["negocio", "mapa-tematico", "cambios-y-veredictos", "actualizaciones-google"],
     "verificar": ["negocio", "correcciones"], "revisar-lectura": ["negocio", "correcciones"],
-    "metricas": ["cambios-y-veredictos", "decisiones", "mapa-tematico"], "revision-mensual": ["cambios-y-veredictos", "decisiones", "mapa-tematico"],
-    "veredicto": ["cambios-y-veredictos"], "radar": ["mapa-tematico", "negocio"], "mapa-tematico": ["negocio", "cambios-y-veredictos"],
+    "metricas": ["cambios-y-veredictos", "decisiones", "mapa-tematico", "actualizaciones-google"], "revision-mensual": ["cambios-y-veredictos", "decisiones", "mapa-tematico", "actualizaciones-google"],
+    "veredicto": ["cambios-y-veredictos", "actualizaciones-google"], "radar": ["mapa-tematico", "negocio"], "mapa-tematico": ["negocio", "cambios-y-veredictos"],
     "visibilidad": ["negocio", "cambios-y-veredictos"],
 }
 MAX_LEER = 6000
