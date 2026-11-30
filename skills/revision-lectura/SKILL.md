@@ -28,9 +28,12 @@ Etapa de una pipeline de hermes-seo (perfil habitual: `seo-editor`).
 2. Marca, con la línea: términos sin explicar, saltos lógicos, pasos que se dan por sabidos, frases que suenan a
    máquina, párrafos que no aportan, apartados que no empiezan respondiendo, título o descripción que prometen otra
    cosa.
-3. Comprueba la estructura SEO legible: respuesta en las dos primeras frases, un H1, apartados que responden
+3. Lee también lo que no se ve en el cuerpo: título, meta descripción, alt de las imágenes (describe la imagen y
+   sirve a quien no la ve) y, si los hay, los textos de los datos estructurados (preguntas y respuestas de una FAQ).
+   Que prometan lo mismo que el texto, ni más ni menos.
+4. Comprueba la estructura SEO legible: respuesta en las dos primeras frases, un H1, apartados que responden
    preguntas reales, enlaces internos con texto descriptivo.
-4. Escribe `lectura.md`: cambios concretos línea a línea (antes → después) y en la última línea
+5. Escribe `lectura.md`: cambios concretos línea a línea (antes → después) y en la última línea
    `VEREDICTO: APROBADO` o `VEREDICTO: CAMBIOS`.
 
 ## Al terminar
