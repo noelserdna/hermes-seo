@@ -45,5 +45,59 @@ assert "qué es x → /x" in mt and "otra cosa" not in mt, mt
 ctx = ET.contexto("web", "redactar"); assert "Memoria que te toca" in ctx and "qué es x → /x" in ctx and "Menos tecnicismos" in ctx, ctx
 assert "qué es x" not in ET.contexto("web", "verificar")      # verificar no recibe el mapa
 PY
-python3 "$P/hseo_cli.py" wiki sembrar web | grep -q "Memoria sembrada" && grep -q "## Fixed pages" $W/SCHEMA.md && ok "sembrar: idempotente y el SCHEMA conoce las páginas fijas" || bad "sembrar"
+python3 - "$P" <<'PY' && ok "hechos: procedencia y fecha obligatorias, historia al sustituir, relectura e índice" || bad "apuntar"
+import importlib.util, sys
+from pathlib import Path
+P = Path(sys.argv[1]); sys.path.insert(0, str(P))
+def m(n):
+    s = importlib.util.spec_from_file_location(n, P / f"{n}.py"); x = importlib.util.module_from_spec(s); sys.modules[n] = x; s.loader.exec_module(x); return x
+B, C, WK = m("hseo_base"), m("hseo_clientes"), m("hseo_wiki")
+W = C.carpeta("web") / "wiki"
+try: WK.apuntar("web", "publico", "Lectoras de 45-60 años", ""); raise SystemExit("sin fuente pasó")
+except B.Rechazo: pass
+try: WK.apuntar("web", "negocio", "x", "https://a"); raise SystemExit("escribió en una página fija")
+except B.Rechazo: pass
+WK.apuntar("web", "publico", "El 70 % entra desde el móvil", "datos/gsc/2026-11-20.json")
+WK.apuntar("web", "publico", "El 80 % entra desde el móvil", "datos/gsc/2026-11-27.json", sustituye="El 70 %")
+s = (W / "concepts/publico.md").read_text()
+assert "~~El 70 % entra desde el móvil" in s and "era así hasta" in s and "El 80 % entra desde el móvil _(fuente: datos/gsc/2026-11-27.json ·" in s, s
+assert "[[publico]]" in (W / "index.md").read_text() and "sustituido" in (W / "log.md").read_text()
+PY
+python3 - "$P" <<'PY' && ok "decisiones humanas: no las cambia una inferencia ni una búsqueda; sí otra persona o un CONFLICTO (sin borrar)" || bad "decisiones"
+import importlib.util, sys
+from pathlib import Path
+P = Path(sys.argv[1]); sys.path.insert(0, str(P))
+def m(n):
+    s = importlib.util.spec_from_file_location(n, P / f"{n}.py"); x = importlib.util.module_from_spec(s); sys.modules[n] = x; s.loader.exec_module(x); return x
+B, C, WK = m("hseo_base"), m("hseo_clientes"), m("hseo_wiki")
+W = C.carpeta("web") / "wiki"
+WK.apuntar("web", "decision-lecciones", "Las lecciones nuevas se montan en el repo", "decisión de Ana por Telegram")
+for f in ("inferencia del encargado", "búsqueda sin resultados en el repo"):
+    try: WK.apuntar("web", "decision-lecciones", "Las lecciones nuevas las crea el sistema", f); raise SystemExit("pasó " + f)
+    except B.Rechazo: pass
+WK.apuntar("web", "estrategia", "Ritmo: 1 artículo nuevo por semana", "decisión de Ana por correo")
+try: WK.apuntar("web", "estrategia", "Ritmo: 3 por semana", "inferencia del parte", sustituye="Ritmo: 1"); raise SystemExit("anuló una decisión")
+except B.Rechazo: pass
+WK.apuntar("web", "estrategia", "Ritmo: 3 por semana", "inferencia del parte", sustituye="Ritmo: 1", conflicto="decisión de Ana (correo) frente a inferencia del parte")
+s = (W / "concepts/estrategia.md").read_text()
+assert "- Ritmo: 1 artículo nuevo por semana _(fuente: decisión de Ana" in s and "~~" not in s and "- CONFLICTO: Ritmo: 3 por semana" in s, s
+WK.apuntar("web", "decision-lecciones", "Las lecciones nuevas las monta el sistema", "decisión de Ana por Telegram", sustituye="se montan en el repo")
+assert "~~Las lecciones nuevas se montan en el repo" in (W / "concepts/decision-lecciones.md").read_text()
+PY
+python3 - "$P" <<'PY' && ok "revisar: avisa (sin error) de hechos sin procedencia, páginas huérfanas y enlaces rotos" || bad "revisar"
+import importlib.util, sys
+from pathlib import Path
+P = Path(sys.argv[1]); sys.path.insert(0, str(P))
+def m(n):
+    s = importlib.util.spec_from_file_location(n, P / f"{n}.py"); x = importlib.util.module_from_spec(s); sys.modules[n] = x; s.loader.exec_module(x); return x
+C, WK = m("hseo_clientes"), m("hseo_wiki")
+W = C.carpeta("web") / "wiki"
+(W / "concepts/vieja.md").write_text("---\ntitle: Vieja\n---\n\n# Vieja\n\n## Hechos\n- algo sin fuente\n")
+idx = W / "index.md"; idx.write_text(idx.read_text() + "- [[no-existe]] — rota\n")
+av = "\n".join(WK.revisar("web"))
+assert "vieja: no está en index.md" in av and "vieja: sin «sources»" in av and "vieja: 1 hecho(s) sin procedencia" in av and "[[no-existe]]" in av, av
+assert "publico:" not in av and "estrategia: 1 hecho" not in av, av   # lo escrito con apuntar está en regla
+PY
+python3 "$P/hseo_cli.py" wiki sembrar web | grep -q "Memoria sembrada" && grep -q "## Fixed pages" $W/SCHEMA.md && grep -q "## Facts: provenance" $W/SCHEMA.md && ok "sembrar: idempotente y el SCHEMA conoce las páginas fijas y las reglas de los hechos" || bad "sembrar"
+{ python3 "$P/hseo_cli.py" wiki apuntar web publico "Sin fuente" 2>&1 || true; } | grep -q "procedencia" && python3 "$P/hseo_cli.py" wiki revisar web | grep -q "huérfana" && ok "hseo wiki apuntar|revisar por la línea de órdenes" || bad "cli wiki"
 exit $fail

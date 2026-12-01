@@ -282,7 +282,9 @@ def main(argv=None) -> int:
     x.add_argument("n", nargs="?", type=int); x.add_argument("url", nargs="?", default="")
     x = sub.add_parser("tanda"); x.add_argument("accion", choices=("proponer", "crear", "lanzar", "lista", "veredicto"))
     x.add_argument("cliente"); x.add_argument("id", nargs="?")
-    x = sub.add_parser("wiki"); x.add_argument("accion", choices=("sembrar",)); x.add_argument("cliente")
+    x = sub.add_parser("wiki"); x.add_argument("accion", choices=("sembrar", "revisar", "apuntar")); x.add_argument("cliente")
+    x.add_argument("pagina", nargs="?"); x.add_argument("hecho", nargs="?")
+    x.add_argument("--fuente", default=""); x.add_argument("--sustituye", default=""); x.add_argument("--conflicto", default="")
     for n in ("preguntar", "ordenar"):
         x = sub.add_parser(n); x.add_argument("cliente"); x.add_argument("texto", nargs="+")
     x = sub.add_parser("parte"); x.add_argument("cliente"); x.add_argument("--no-guardar", action="store_true")
@@ -400,7 +402,16 @@ def main(argv=None) -> int:
                 raise Rechazo(f"uso: hseo tanda {a.accion} <cliente> <id>")
             sys.exit(T.main([a.accion, a.cliente] + ([a.id] if a.id else [])))
         elif a.cmd == "wiki":
-            print("🧠 Memoria sembrada: " + ", ".join(_cargar("hseo_wiki").sembrar(a.cliente)))
+            WK = _cargar("hseo_wiki")
+            if a.accion == "sembrar":
+                print("🧠 Memoria sembrada: " + ", ".join(WK.sembrar(a.cliente)))
+            elif a.accion == "revisar":
+                av = WK.revisar(a.cliente)
+                print("\n".join(f"⚠️ {x}" for x in av) or f"✅ memoria de {a.cliente}: sin avisos")
+            else:
+                if not (a.pagina and a.hecho):
+                    raise Rechazo('uso: hseo wiki apuntar <cliente> <página> "<hecho>" --fuente <procedencia> [--sustituye …] [--conflicto …]')
+                print("🧠 " + WK.apuntar(a.cliente, a.pagina, a.hecho, a.fuente, a.sustituye, a.conflicto))
         elif a.cmd == "vigilancia" and not a.ciclo:   # consulta: no marca avisos ni lanza arreglos
             vivas = _cargar("hseo_vigilancia").vivas(a.cliente)
             for i in vivas:
