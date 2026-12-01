@@ -26,7 +26,10 @@ Etapa de una pipeline de hermes-seo (perfil habitual: `seo-investigador`).
 ## Procedimiento
 1. Qué ha pasado en el nicho desde el último radar (fuentes primarias del sector, novedades, cambios): con URL y fecha.
 2. Qué han publicado los competidores (`sitemaps-competencia --cliente <nombre corto>`).
-3. Qué pregunta la gente (foros, Reddit, Hacker News, preguntas del buscador).
+3. Qué pregunta la gente. **Empieza por lo que ya pregunta a esta web**: `datos-resumen.json` → `preguntas` (consultas
+   de Search Console que son preguntas, con impresiones, clics, posición y la página que sale). Una pregunta con
+   impresiones y sin una página que la responda bien (posición > 10 o página que no trata eso) es la mejor candidata.
+   Después, foros, Reddit, Hacker News y las preguntas del buscador.
 4. Si hay apuntes pendientes en la wiki o en `briefs/` del cliente, revísalos.
 5. Para cada idea candidata: ¿la web ya lo tiene? (mapa temático), ¿hay demanda? (`demanda-bing`), ¿alguien lo cubre
    bien? Descarta lo que no tenga demanda ni ángulo.

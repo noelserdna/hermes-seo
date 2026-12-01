@@ -10,7 +10,10 @@
       "skill": "radar",
       "ejecutor": "hermes",
       "max_runtime": "60m",
-      "salida": "radar.md"
+      "salida": "radar.md",
+      "prepara": [
+        "resumen"
+      ]
     }
   ],
   "puerta": {

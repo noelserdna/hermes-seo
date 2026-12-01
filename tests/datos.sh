@@ -36,6 +36,9 @@ si "es idempotente" "python3 $ROOT/plugin/hermes-seo/hseo_datos.py actualizar we
 R=$($H datos resumen web)
 echo "$R" | jq -e '.actual.clics == 700 and .anterior.clics == 690 and .actual.dias == 28' >/dev/null && ok "resumen: 28 días frente a los 28 anteriores" || bad "resumen ($(echo "$R" | jq -c '.actual,.anterior'))"
 echo "$R" | jq -e '[.pagina_dos[].consulta] == ["qué es x"]' >/dev/null && ok "resumen: consultas en posiciones 8-20 (no la de la posición 4)" || bad "página 2"
+echo "$R" | jq -e '[.preguntas[].consulta] == ["qué es x"] and .preguntas[0].pagina == "https://web.com/x"' >/dev/null && ok "resumen: consultas que son preguntas (y no «x precio»)" || bad "preguntas ($(echo "$R" | jq -c '.preguntas'))"
+si "preguntas por la línea de órdenes" "python3 $ROOT/plugin/hermes-seo/hseo_datos.py preguntas web | jq -e '.[0].consulta == \"qué es x\"'"
+si "es_pregunta: conjunción en medio no cuenta" "python3 -c \"import importlib.util,sys;s=importlib.util.spec_from_file_location('d','$ROOT/plugin/hermes-seo/hseo_datos.py');m=importlib.util.module_from_spec(s);sys.modules['d']=m;s.loader.exec_module(m);sys.exit(0 if (m.es_pregunta('como crear un servidor') and m.es_pregunta('mcp vs api') and not m.es_pregunta('servidor como herramienta') and not m.es_pregunta('x precio')) else 1)\""
 echo "$R" | jq -e '(.serie | length) == 90' >/dev/null && ok "resumen: serie de 90 días para el panel" || bad "serie"
 echo "$R" | jq -e '.paises[0].pais == "esp" and .paises[0].impresiones == 16800 and .paises[1].posicion == 20' >/dev/null && ok "resumen: países (antes no se cargaban)" || bad "países ($(echo "$R" | jq -c '.paises'))"
 echo "$R" | jq -e '.dispositivos[0].dispositivo == "DESKTOP"' >/dev/null && ok "resumen: dispositivos" || bad "dispositivos"

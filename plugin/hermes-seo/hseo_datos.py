@@ -6,6 +6,7 @@
   hseo_datos.py recoger <web>             lanza las herramientas que su configuración permite y actualiza la base
   hseo_datos.py actualizar <web>          solo carga en la base las fotos que haya
   hseo_datos.py resumen <web> [--dias 28] últimos N días frente a los N anteriores, y consultas en posiciones 8-20
+  hseo_datos.py preguntas <web> [--dias 28] consultas que son preguntas (qué, cómo, por qué…): lo que la gente pregunta de verdad
   hseo_datos.py comparar <web> <cambio>   antes y después de un cambio de cambios.jsonl (28 días)
 
 `recoger` solo imprime si algo falla (el cron lo entrega tal cual; una salida vacía no avisa a nadie).
@@ -15,6 +16,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import re
 import sqlite3
 import subprocess
 import sys
@@ -280,6 +282,56 @@ def _ultimo(con) -> date | None:
     return date.fromisoformat(r) if r else None
 
 
+# Consultas que son preguntas (español, inglés y portugués): lo que la gente pregunta de verdad, para el radar y los
+# artículos. Una interrogativa al principio, o con tilde / entre signos en cualquier parte, o fórmulas de duda.
+_PREGUNTA = re.compile(
+    r"^(qu[eé]|c[oó]mo|cu[aá]l(es)?|cu[aá]nto?s?|cu[aá]ndo|d[oó]nde|por ?qu[eé]|para qu[eé]|qui[eé]n(es)?|se puede|puedo|"
+    r"debo|es (bueno|malo|normal|seguro|peligroso)|hay que|diferencias? entre|"
+    r"what|how|why|when|where|which|who|can|does|do|is|are|should|will|o que|como|quanto|qual|porque)\b"
+    r"|\b(qu[eé]|c[oó]mo|cu[aá]l|cu[aá]ndo|d[oó]nde|por qu[eé]|para qu[eé] sirve)\b.*|¿|\?|\bvs\b|\bdiferencias? entre\b",
+    re.I)
+
+
+def es_pregunta(consulta: str) -> bool:
+    q = (consulta or "").strip().lower()
+    if not q:
+        return False
+    # «que»/«como» sin tilde en medio de la frase son conjunciones casi siempre: solo cuentan al principio
+    if _PREGUNTA.match(q):
+        return True
+    return bool(re.search(r"[¿?]|\b(qué|cómo|cuál|cuándo|dónde|por qué|para qué sirve)\b|\bvs\b|\bdiferencias? entre\b", q))
+
+
+def preguntas(slug: str, dias: int = 28, limite: int = 30, con=None) -> list:
+    """Consultas-pregunta de los últimos N días: impresiones, clics, posición media y la página que más sale."""
+    propia = con is None
+    con = con or _db(slug)
+    fin = _ultimo(con)
+    if not fin:
+        if propia:
+            con.close()
+        return []
+    a, b = (fin - timedelta(days=dias - 1)).isoformat(), fin.isoformat()
+    filas = {}
+    for q, p, i, c, pos in con.execute(
+            "SELECT consulta, pagina, SUM(impresiones), SUM(clics), SUM(posicion * impresiones) / NULLIF(SUM(impresiones), 0) "
+            "FROM gsc_consulta WHERE fecha BETWEEN ? AND ? GROUP BY consulta, pagina", (a, b)):
+        if not es_pregunta(q):
+            continue
+        f = filas.setdefault(q, {"consulta": q, "impresiones": 0, "clics": 0, "_pos": 0.0, "pagina": p, "_imp_pag": -1})
+        f["impresiones"] += int(i or 0); f["clics"] += int(c or 0); f["_pos"] += (pos or 0) * (i or 0)
+        if (i or 0) > f["_imp_pag"]:
+            f["pagina"], f["_imp_pag"] = p, i or 0
+    if propia:
+        con.close()
+    out = []
+    for f in filas.values():
+        f["posicion"] = round(f.pop("_pos") / f["impresiones"], 1) if f["impresiones"] else None
+        f.pop("_imp_pag")
+        out.append(f)
+    return sorted(out, key=lambda f: f["impresiones"], reverse=True)[:limite]
+
+
 def resumen(slug: str, dias: int = 28) -> dict:
     con = _db(slug)
     fin = _ultimo(con)
@@ -316,7 +368,7 @@ def resumen(slug: str, dias: int = 28) -> dict:
     out = {"hay_datos": True, "hasta": fin.isoformat(), "dias": dias, "actual": ahora_, "anterior": antes,
            "serie": serie, "pagina_dos": cerca, "lejos": lejos, "paginas": paginas, "bajo_ctr": bajo[:10],
            "paises": _grupo(con, "gsc_pais", "pais", a, b, 10), "dispositivos": _grupo(con, "gsc_dispositivo", "dispositivo", a, b, 5),
-           "marca": marca,
+           "marca": marca, "preguntas": preguntas(slug, dias, 20, con),
            "curva_ctr": "propia" if ahora_["clics"] >= 500 else "referencia (pocos clics para estimar la propia)"}
     con.close()
     return out
@@ -357,6 +409,7 @@ def main(argv=None) -> int:
         sub.add_parser(n).add_argument("web")
     r = sub.add_parser("resumen"); r.add_argument("web"); r.add_argument("--dias", type=int, default=28)
     c = sub.add_parser("comparar"); c.add_argument("web"); c.add_argument("cambio")
+    q = sub.add_parser("preguntas"); q.add_argument("web"); q.add_argument("--dias", type=int, default=28)
     x = ap.parse_args(argv)
     try:
         if x.cmd == "recoger":
@@ -367,6 +420,8 @@ def main(argv=None) -> int:
             print(f"{actualizar(x.web)} días cargados")
         elif x.cmd == "resumen":
             print(json.dumps(resumen(x.web, x.dias), ensure_ascii=False, indent=1))
+        elif x.cmd == "preguntas":
+            print(json.dumps(preguntas(x.web, x.dias), ensure_ascii=False, indent=1))
         elif x.cmd == "comparar":
             print(json.dumps(comparar(x.web, x.cambio), ensure_ascii=False, indent=1))
     except Rechazo as e:
