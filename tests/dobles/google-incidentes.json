@@ -1,0 +1,120 @@
+[
+ {
+  "id": "AXrqxXXdtSjj3672ux7X",
+  "number": "7395363611541562617",
+  "begin": "2026-11-24T15:02:00+00:00",
+  "created": "2026-11-24T15:03:11+00:00",
+  "modified": "2026-11-24T15:03:11+00:00",
+  "external_desc": "December 2026 core update",
+  "updates": [
+   {
+    "created": "2026-11-24T15:03:11+00:00",
+    "modified": "2026-11-24T15:03:11+00:00",
+    "when": "2026-11-24T15:03:11+00:00",
+    "text": "Preannounced the December 2026 core update, which focuses on multiple improvements to how our systems understand and rank relevant content (including for longer and more complex questions), as well as improving personalized results for people who have personalization turned on. This core update applies to all locations and languages where Google Search is available, and our guidance about general core updates <https://developers.google.com/search/docs/appearance/core-updates> applies. This update is scheduled to be released in December 2026.",
+    "status": "SERVICE_INFORMATION"
+   }
+  ],
+  "most_recent_update": {
+   "created": "2026-11-24T15:03:11+00:00",
+   "modified": "2026-11-24T15:03:11+00:00",
+   "when": "2026-11-24T15:03:11+00:00",
+   "text": "Preannounced the December 2026 core update, which focuses on multiple improvements to how our systems understand and rank relevant content (including for longer and more complex questions), as well as improving personalized results for people who have personalization turned on. This core update applies to all locations and languages where Google Search is available, and our guidance about general core updates <https://developers.google.com/search/docs/appearance/core-updates> applies. This update is scheduled to be released in December 2026.",
+   "status": "SERVICE_INFORMATION"
+  },
+  "status_impact": "SERVICE_INFORMATION",
+  "severity": "low",
+  "service_key": "rGHU1u87FJnkP6W2GwMi",
+  "service_name": "Ranking",
+  "affected_products": [
+   {
+    "title": "Ranking",
+    "id": "rGHU1u87FJnkP6W2GwMi"
+   }
+  ],
+  "uri": "incidents/AXrqxXXdtSjj3672ux7X"
+ },
+ {
+  "id": "WLxcJyC6jMWMfryxsKMc",
+  "number": "6567352038624654547",
+  "begin": "2026-11-10T18:06:00+00:00",
+  "created": "2026-11-10T18:07:10+00:00",
+  "end": "2026-11-24T14:03:00+00:00",
+  "modified": "2026-11-24T14:38:00+00:00",
+  "external_desc": "November 2026 core update",
+  "updates": [
+   {
+    "created": "2026-11-24T14:03:26+00:00",
+    "modified": "2026-11-24T14:38:00+00:00",
+    "when": "2026-11-24T14:03:26+00:00",
+    "text": "The rollout was complete as of November 24, 2026.",
+    "status": "AVAILABLE"
+   }
+  ],
+  "most_recent_update": {
+   "created": "2026-11-24T14:03:26+00:00",
+   "modified": "2026-11-24T14:38:00+00:00",
+   "when": "2026-11-24T14:03:26+00:00",
+   "text": "The rollout was complete as of November 24, 2026.",
+   "status": "AVAILABLE"
+  },
+  "status_impact": "SERVICE_INFORMATION",
+  "severity": "low",
+  "service_key": "rGHU1u87FJnkP6W2GwMi",
+  "service_name": "Ranking",
+  "affected_products": [
+   {
+    "title": "Ranking",
+    "id": "rGHU1u87FJnkP6W2GwMi"
+   }
+  ],
+  "uri": "incidents/WLxcJyC6jMWMfryxsKMc"
+ },
+ {
+  "id": "XhUDXP7A67iHCD2kmbVu",
+  "number": "5986798205446974932",
+  "begin": "2026-09-24T16:15:00+00:00",
+  "created": "2026-09-24T16:15:47+00:00",
+  "end": "2026-10-08T08:00:00+00:00",
+  "modified": "2026-10-08T08:37:28+00:00",
+  "external_desc": "September 2026 spam update",
+  "updates": [
+   {
+    "created": "2026-10-08T08:37:09+00:00",
+    "modified": "2026-10-08T08:37:28+00:00",
+    "when": "2026-10-08T08:37:09+00:00",
+    "text": "The rollout was complete as of October 8, 2026.",
+    "status": "AVAILABLE"
+   }
+  ],
+  "most_recent_update": {
+   "created": "2026-10-08T08:37:09+00:00",
+   "modified": "2026-10-08T08:37:28+00:00",
+   "when": "2026-10-08T08:37:09+00:00",
+   "text": "The rollout was complete as of October 8, 2026.",
+   "status": "AVAILABLE"
+  },
+  "status_impact": "SERVICE_INFORMATION",
+  "severity": "low",
+  "service_key": "rGHU1u87FJnkP6W2GwMi",
+  "service_name": "Ranking",
+  "affected_products": [
+   {
+    "title": "Ranking",
+    "id": "rGHU1u87FJnkP6W2GwMi"
+   }
+  ],
+  "uri": "incidents/XhUDXP7A67iHCD2kmbVu"
+ },
+ {
+  "id": "x",
+  "service_name": "Otro servicio",
+  "begin": "2026-11-01T00:00:00+00:00",
+  "external_desc": "No es de ranking",
+  "affected_products": [
+   {
+    "title": "Crawling"
+   }
+  ]
+ }
+]

@@ -15,7 +15,7 @@ import importlib.util
 import json
 import sys
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
@@ -253,7 +253,17 @@ def generar(slug: str, ahora: float | None = None) -> dict:
         tuyas = [f"{r.get('n')}. {r.get('destino')}" for r in _cargar("hseo_autoridad").pendientes_persona(slug)]
     except Exception:   # noqa: BLE001
         tuyas = []
+    google = {"solapes": [], "aviso": "", "anunciadas": []}
+    try:   # una actualización de Google en los 28 días medidos: lo que suba o baje no es (solo) nuestro
+        G = _cargar("hseo_google")
+        if r.get("hay_datos"):
+            ini = (date.fromisoformat(r["hasta"]) - timedelta(days=int(r.get("dias") or 28) - 1)).isoformat()
+            google["solapes"], google["aviso"] = G.solapes(ini, r["hasta"]), G.aviso(ini, r["hasta"])
+        google["anunciadas"] = G.anunciadas()
+    except Exception:   # noqa: BLE001
+        pass
     return {"web": slug, "nombre": cfg.get("nombre") or slug, "fecha": datetime.now(timezone.utc).date().isoformat(),
+            "google": google,
             "cifras": r if r.get("hay_datos") else None, "web_propia": _analitica(slug, faltan), "faltan": faltan, "hecho": hecho,
             "publicado": [{"url": x.get("url"), "clase": x.get("clase")} for x in publicado],
             "puertas": [{"id": p["id"], "titulo": p["titulo"], "creada": p.get("creada")} for p in puertas],
@@ -291,6 +301,11 @@ def texto(parte: dict) -> str:
         l.append(f"Blog ({b['publicados']} artículos): {_miles(b['visitas'])} visitas este mes · desde buscadores {_miles(b['buscadores'])} · desde IA {_miles(b['ia'])}")
     if google and w.get("mes"):   # primero lo que vende la web; después, las búsquedas
         l.append(google)
+    g = parte.get("google") or {}
+    if g.get("aviso"):
+        l.append(f"⚠️ {g['aviso']}")
+    for a in g.get("anunciadas") or []:
+        l.append(f"📅 Google ha anunciado «{a['nombre']}» (aviso del {a['inicio']}): cuando empiece, las cifras no se atribuirán a nuestros cambios.")
     for f in parte.get("faltan") or []:
         l.append(f"⚠️ Falta: {f}")
     if parte.get("hecho"):

@@ -240,7 +240,14 @@ def veredicto(slug: str, tid: str, hoy: date | None = None) -> dict:
     else:
         salida = "empeoro" if z <= -1.64 else "no-funciono"
         expl = f"{cd} clics frente a {esperados:.1f} esperados (z {z:.2f})"
+    try:   # el grupo de control descuenta la tendencia, pero una actualización de Google puede mover distinto a cada página
+        ag = _cargar("hseo_google").aviso(antes[0], despues[1])
+    except Exception:   # noqa: BLE001
+        ag = ""
+    if ag:
+        expl += f". ⚠️ {ag}"
     r = {"tanda": tid, "listo": True, "ts": B.ahora(), "salida": salida, "explicacion": expl, "z": round(z, 2),
+         "aviso_google": ag,
          "tratadas": {"antes": [ca, ia], "despues": [cd, id_]}, "control": {"antes": [kca, kia], "despues": [kcd, kid]},
          "esperados": round(esperados, 1)}
     B.escribir(_dir(slug) / f"{tid}-veredicto.json", r)

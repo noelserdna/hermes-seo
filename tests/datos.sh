@@ -61,7 +61,8 @@ with open(Path(sys.argv[1]) / "cambios.jsonl", "a") as f:
 PY
 $H datos comparar web c-reciente | jq -e '.listo == false and (.motivo | test("28 días"))' >/dev/null && ok "comparar: sin 28 días después, lo dice" || bad "comparar reciente"
 $H datos comparar web no-existe >/dev/null 2>&1 && bad "comparar un cambio inventado" || ok "comparar: un cambio que no existe da error"
-si "recoger sin capacidades: no falla ni avisa" "[ -z \"\$($H datos recoger web)\" ]"
+si "recoger sin capacidades: no falla ni avisa" "[ -z \"\$(HSEO_URL_GOOGLE_ESTADO=$ROOT/tests/dobles/google-incidentes.json $H datos recoger web)\" ]"
+si "recoger: deja el calendario de Google y su página en la memoria" "[ -s $HERMES_SEO_HOME/google/actualizaciones.json ]"
 python3 - "$ROOT/plugin/hermes-seo" "$HERMES_SEO_HOME/clientes/web" <<'PY' && ok "prepara: el código deja datos-resumen.json antes de la etapa" || bad "prepara"
 import importlib.util, json, sys
 from pathlib import Path
