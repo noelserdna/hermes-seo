@@ -29,6 +29,7 @@ ARNES = os.path.realpath(sys.argv[2])
 ARNES_RUTAS = {ARNES, os.path.abspath(os.path.expanduser(sys.argv[2]))}
 HSEO = os.path.realpath(os.environ.get("HERMES_SEO_HOME") or os.path.expanduser("~/.hermes/hermes-seo"))
 HOME = os.path.expanduser("~")
+HERMES_DIR = os.path.realpath(os.path.join(HOME, ".hermes"))   # resuelto: ~/.hermes puede ser un enlace
 CARTERA = AMBITO == "cartera"
 CLIENTES = os.path.join(HSEO, "clientes")
 APROBAR: list = []
@@ -184,7 +185,7 @@ def segmento(seg: list, cwd: str) -> str | None:
         r = ruta(a, cwd)
         if SECRETOS.search(r):
             return "los secretos y los aprobadores no se leen"
-        if dentro(r, os.path.join(HOME, ".hermes")) and not (dentro(r, HSEO) or any(dentro(r, x) for x in ARNES_RUTAS)):
+        if dentro(r, HERMES_DIR) and not (dentro(r, HSEO) or any(dentro(r, x) for x in ARNES_RUTAS)):
             return "el resto de Hermes no se lee desde aquí"
         if not CARTERA and dentro(r, CLIENTES) and not dentro(r, os.path.join(CLIENTES, AMBITO)):
             return f"solo lee las carpetas de {AMBITO}"
