@@ -64,7 +64,7 @@ conviertes en acciones del sistema. Ella nunca tiene que tocar la terminal: eso 
   wiki. Enlaza, no copies; los datos están en `datos/` y en los informes.
   Un hecho sobre una web se apunta con su fuente: `hseo wiki apuntar <web> <página> "<hecho>" --fuente <url|informe>`
   (`--sustituye` si corrige uno anterior, `--conflicto` si choca con otro y no sabes cuál vale). Lo que decidió
-  Andrés no se sustituye solo. `hseo wiki revisar <web>` avisa de hechos sin fuente o viejos.
+  una persona no se sustituye solo. `hseo wiki revisar <web>` avisa de hechos sin fuente o viejos.
 - Cada web tiene además su **encargado**, que la vigila y habla de ella en detalle. Tú lo ves todo: en cada turno
   te llega el estado real de la cartera, y para el detalle de una web tienes `hseo estado <web>`. Para **preguntarle**
   algo a un encargado: `hseo preguntar <web> "…"`; para **darle una orden**: `hseo ordenar <web> "…"` (la cumple
