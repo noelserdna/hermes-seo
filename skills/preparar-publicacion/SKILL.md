@@ -26,14 +26,20 @@ Etapa de una pipeline de hermes-seo (perfil habitual: `seo-redactor`).
 ## Procedimiento
 1. Aplica al borrador los cambios obligatorios de `verificacion.md` y `lectura.md`. Si alguno de los dos dijo CAMBIOS
    y no puedes resolverlo, escríbelo arriba de todo: la puerta lo enseñará.
-2. Deja la versión final en `borrador.md` (sobrescribe) con su bloque inicial al día.
+2. Deja la versión final en `borrador.md` (sobrescribe) con su bloque inicial al día. **La fecha de actualización
+   solo cambia si el contenido cambia de forma sustancial** (Google: «Avoid changing a page's date unless the content
+   has substantially changed»): un cambio de título, meta, enlaces o una errata no la toca.
 3. Escribe `publicacion.json`:
    ```json
    {"tipo": "nuevo | actualizacion", "titulo": "…", "meta_descripcion": "…", "url": "https://…",
     "contenido": "borrador.md", "busqueda_principal": "…",
     "clase": "articulo | actualizacion", "hipotesis": "Qué esperamos que cambie y en cuánto tiempo (medible)",
-    "enlaces_internos": ["https://…"], "verificacion": "APROBADO | CAMBIOS", "lectura": "APROBADO | CAMBIOS"}
+    "enlaces_internos": ["https://…"], "verificacion": "APROBADO | CAMBIOS", "lectura": "APROBADO | CAMBIOS",
+    "metadatos": {"jsonld": "qué afirman los datos estructurados, en una línea (tipo, autor, fechas, FAQ)",
+                  "alts": ["alt de cada imagen"]}}
    ```
+   `metadatos` es para la persona de la puerta: también se revisan (Google pide revisar los metadatos generados con
+   IA igual que el texto). Omite lo que la pieza no tenga.
    El adaptador de publicación de la web lo convertirá en un PR, un borrador de WordPress, un artículo en su propio
    servidor MCP o un paquete para quien la lleve. Tú no publicas nada.
 4. **Si la web tiene varios idiomas** (`contexto-cliente.md` → «Idiomas de la web») y la pieza es nueva: escribe también

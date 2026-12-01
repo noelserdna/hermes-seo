@@ -176,6 +176,12 @@ def _resumen_publicacion(d: Path) -> str:
         l.append(f"🔗 {pub['url']}")
     if pub.get("meta_descripcion"):
         l.append(f"📝 {pub['meta_descripcion']}")
+    meta = pub.get("metadatos") if isinstance(pub.get("metadatos"), dict) else {}
+    if meta.get("jsonld"):
+        l.append(f"🧩 Datos estructurados: {str(meta['jsonld'])[:200]}")
+    alts = [str(a) for a in (meta.get("alts") or []) if a]
+    if alts:
+        l.append("🖼 Alt: " + " · ".join(f"«{a[:80]}»" for a in alts[:5]) + (f" (+{len(alts) - 5})" if len(alts) > 5 else ""))
     for c in (pub.get("cambios") or [])[:8]:
         l.append(f"• {c.get('accion', 'cambio')}: «{str(c.get('antes', '—'))[:160]}» → «{str(c.get('despues', '—'))[:160]}»")
     if pub.get("pr"):

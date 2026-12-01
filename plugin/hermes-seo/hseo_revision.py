@@ -132,12 +132,74 @@ def _tecnico(pub: dict, avisos: list) -> None:
             _aviso(avisos, True, "quita-paginas", f"Quita o desindexa {c.get('url')}: lo decide una persona")
 
 
+# ── fecha sin cambio de contenido ───────────────────────────────────────────────────────────────────────────────────
+# Google (24-11-2026, «Attribution and factuality in Search generative AI features»): «Avoid changing a page's date
+# unless the content has substantially changed». Con un worktree (webs que publican por PR) se mira el diff: si toca la
+# fecha visible de una página y su texto apenas cambia, aviso. No es grave: un cambio solo de título o meta que pone la
+# fecha de hoy lo pedían hasta ahora algunas webs, y un grave falso bloquearía una publicación buena.
+CAMPOS_FECHA = ("updatedDate", "updated", "dateModified", "modified", "lastmod", "date", "publishDate",
+                "fecha", "fecha_actualizacion", "actualizado")
+_LINEA_FECHA = re.compile(r"^\s*[\"']?(" + "|".join(CAMPOS_FECHA) + r")[\"']?\s*:", re.I)
+UMBRAL_SUSTANCIAL = 0.15
+EXT_CONTENIDO = (".md", ".mdx", ".markdown", ".mdoc")
+
+
+def _git(wt: Path, *args: str) -> str:
+    import subprocess
+    r = subprocess.run(["git", "-C", str(wt), *args], capture_output=True, text=True, timeout=60)
+    return r.stdout if r.returncode == 0 else ""
+
+
+def cambio_fecha(diff: str, nuevo: str) -> dict | None:
+    """De un diff unificado de UN fichero y su versión nueva: {campo, cambio} si la fecha cambia, con la parte del
+    cuerpo (sin frontmatter) cambiada, de 0 a 1; None si no toca la fecha."""
+    quitadas, puestas, campos = [], [], set()
+    for l in diff.splitlines():
+        if l.startswith(("+++", "---", "@@")):
+            continue
+        if l[:1] in "+-":
+            m = _LINEA_FECHA.match(l[1:])
+            if m:
+                campos.add(m.group(1))
+            else:
+                (puestas if l[0] == "+" else quitadas).append(l[1:])
+    if not campos:
+        return None
+    m = re.match(r"^---\s*\n(.*?)\n---", nuevo, re.S)
+    cuerpo = [x for x in (nuevo[m.end():] if m else nuevo).splitlines() if x.strip()]
+    cambiadas = max(len([x for x in puestas if x.strip()]), len([x for x in quitadas if x.strip()]))
+    return {"campo": sorted(campos)[0], "cambio": round(min(1.0, cambiadas / max(1, len(cuerpo))), 3)}
+
+
+def _fechas(slug: str, eid: str, avisos: list) -> None:
+    try:
+        repo, wt = _cargar("hseo_publicacion")._worktree(slug, eid)
+    except Exception:   # noqa: BLE001 — sin configuración de repo no hay nada que mirar
+        return
+    if not wt or not Path(wt).exists():
+        return
+    base = ((C.leer(slug).get("capacidades") or {}).get("publicacion") or {}).get("rama", "main")
+    desde = (_git(Path(wt), "merge-base", "HEAD", f"origin/{base}") or _git(Path(wt), "merge-base", "HEAD", base)).strip()
+    if not desde:
+        return
+    for f in _git(Path(wt), "diff", "--name-only", "--diff-filter=M", desde, "HEAD").split():
+        if not f.endswith(EXT_CONTENIDO):
+            continue
+        r = cambio_fecha(_git(Path(wt), "diff", "-U0", desde, "HEAD", "--", f), _git(Path(wt), "show", f"HEAD:{f}"))
+        if r and r["cambio"] < UMBRAL_SUSTANCIAL:
+            que = "sin cambiar el texto" if r["cambio"] == 0 else f"con solo un {round(r['cambio'] * 100)} % del texto cambiado"
+            _aviso(avisos, False, "fecha-sin-cambio",
+                   f"{f}: cambia la fecha ({r['campo']}) {que}. Google pide no cambiar la fecha de una página si el "
+                   "contenido no cambió de forma sustancial: quítalo salvo que el cambio lo merezca")
+
+
 def revisar(slug: str, eid: str | None, tipo: str) -> dict:
     avisos: list = []
     if eid:
         d = E.carpeta(slug, eid)
         if tipo in ("publicar", "cambio-tecnico"):
             _publicar(slug, d, avisos)
+            _fechas(slug, eid, avisos)
         enc = E.leer(slug, eid)
         if enc.get("saltadas"):
             _aviso(avisos, False, "etapas-saltadas",

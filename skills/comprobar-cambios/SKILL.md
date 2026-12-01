@@ -37,6 +37,12 @@ verificar el texto entero, solo que lo que la verificación pidió está hecho, 
    `borrador.md` revisado. Llevarlo al sitio puede añadir maquetación, frontmatter, componentes y gráficos, pero no
    afirmaciones nuevas: cada cifra, hecho, nombre o enlace que esté en los ficheros y no en el borrador revisado (o en
    la investigación, para los datos de un gráfico) es un cambio pendiente. Añádelo a la tabla como «Fidelidad».
+   **Metadatos y fecha:** con PR, revisa también en los ficheros el título, la meta, los datos estructurados
+   (JSON-LD) y los alt: lo que digan tiene que estar en el borrador revisado (si no, «Fidelidad»). Y la fecha: si la
+   rama cambia la fecha visible de una página (updatedDate, dateModified…) y el texto apenas cambia, apúntalo como
+   cambio pendiente «Fecha» (Google: «Avoid changing a page's date unless the content has substantially changed»,
+   https://developers.google.com/search/docs/fundamentals/gen-ai-attribution-factuality). La puerta lo avisa también
+   por código cuando hay worktree.
 3. Para cada cambio obligatorio y cada versión: ¿está aplicado? Busca la frase que había que quitar o cambiar (y sus
    equivalentes en el otro idioma) y comprueba que lo nuevo dice lo que pidió la verificación, ni más ni menos.
 4. Tú no corriges el texto: solo compruebas. Escribe `comprobacion.md` con una tabla | Cambio | Versión | ¿Aplicado? |

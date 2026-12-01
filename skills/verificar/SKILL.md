@@ -29,6 +29,9 @@ Etapa de una pipeline de hermes-seo (perfil habitual: `seo-verificador`).
    (403, 404, muro de pago, caída), la afirmación que depende de ella es un **cambio obligatorio**: quitarla o
    apoyarla en otra fuente que sí se pueda comprobar. Nunca la dejes «para que decida la puerta». Vigila el alcance («puede» ≠ «debe»,
    propuesta ≠ estándar), cifras, fechas, nombres, enlaces (que respondan y lleven a lo que dicen) y código o pasos.
+   **Los metadatos también son afirmaciones** (Google, guía de contenido con IA: la revisión «also applies to
+   metadata», https://developers.google.com/search/docs/fundamentals/using-gen-ai-content): título, meta descripción, datos estructurados (JSON-LD: autor, fechas, FAQ, cifras) y el
+   texto alternativo (alt) de cada imagen. Compruébalos con el mismo rigor que el cuerpo y ponlos en la tabla.
 3. Si es un cambio técnico, comprueba que hace lo que dice el análisis y que no rompe nada evidente (redirecciones en
    bucle, canonical a otra página, páginas con tráfico que desaparecen).
 4. Escribe `verificacion.md`: tabla | Afirmación | Fuente | ¿Correcto? | Cambio |, la lista de cambios obligatorios y

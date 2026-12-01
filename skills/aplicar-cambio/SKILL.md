@@ -29,6 +29,8 @@ Si `contexto-cliente.md` trae «Guías de la web», los textos nuevos siguen su 
 
 1. Con `analisis.md`, prepara exactamente lo que cambiaría (texto nuevo de títulos o metas, reglas de redirección,
    enlaces, datos estructurados), sin aplicarlo en la web.
+   Un cambio técnico (título, meta, enlaces, redirecciones, datos estructurados) **no cambia la fecha** de la página:
+   Google pide no tocarla si el contenido no cambió de forma sustancial.
 2. Escribe `publicacion.json`:
    ```json
    {"tipo": "cambio-tecnico", "cambios": [{"accion": "meta | titulo | redireccion | enlace | datos-estructurados | otro",
