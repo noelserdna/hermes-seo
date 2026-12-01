@@ -50,10 +50,12 @@ class Falso(BaseHTTPRequestHandler):
     def base(self):
         return f"http://127.0.0.1:{self.server.server_address[1]}"
 
-    def pagina(self, titulo, enlaces):
+    def pagina(self, titulo, enlaces, palabras=100, cabeza=""):
         a = "".join(f'<a href="{e}">x</a>' for e in enlaces)
+        texto = " ".join(["palabra"] * palabras)
         return (f"<html><head><title>{titulo}</title><meta name='description' content='{'d' * 100}'>"
-                f"<link rel='canonical' href='{self.base()}{self.path}'></head><body><h1>{titulo}</h1>{a}</body></html>")
+                f"<link rel='canonical' href='{self.base()}{self.path}'>{cabeza}<script>var a='{'js ' * 200}'</script></head>"
+                f"<body><h1>{titulo}</h1>{a}<p>{texto}</p></body></html>")
 
     def do_HEAD(self):
         self.do_GET()
@@ -84,12 +86,19 @@ class Falso(BaseHTTPRequestHandler):
             "/sitemap-0.xml": ("application/xml", f"<urlset><url><loc>{b}/</loc></url><url><loc>{b}/a/</loc></url>"
                                                   f"<url><loc>{b}/b/</loc></url></urlset>"),
             "/": (None, self.pagina("Portada", ["/a/", "/privado/x", "/roto"])),
-            "/a/": (None, self.pagina("Página A", ["/b/"])),
-            "/b/": (None, self.pagina("Página B", ["/"])),
+            # llms.txt v2 en <link>, con la versión Markdown rota
+            "/a/": (None, self.pagina("Página A", ["/b/"], cabeza="<link rel='alternate' type='text/markdown' href='/a.md'>"
+                                                              "<link rel='describedby' href='/llms.txt'>")),
+            # casi sin texto en el HTML servido (lo pinta JavaScript) y X-Robots-Tag noindex
+            "/b/": (None, self.pagina("Página B", ["/"], palabras=3)),
+            "/llms.txt": ("text/plain", "# Prueba\n"),
+            "/index.md": ("text/markdown", "# Portada\n"),
         }
+        cabeceras = {"/": {"Link": '</index.md>; rel="alternate"; type="text/markdown", </llms.txt>; rel="describedby"'},
+                     "/b/": {"X-Robots-Tag": "noindex"}}
         if u.path in rutas:
             tipo, cuerpo = rutas[u.path]
-            return self.enviar(200, cuerpo, tipo or "text/html; charset=utf-8")
+            return self.enviar(200, cuerpo, tipo or "text/html; charset=utf-8", cab=cabeceras.get(u.path))
         if u.path.startswith("/privado/"):
             return self.enviar(302, "", cab={"Location": "/login"})
         return self.enviar(404, "no")
@@ -296,6 +305,11 @@ HSEO_GSC_MCP="$B/mcp" corre GSC --cliente prueba --desde 2026-01-05
 corre "$HT/auditoria-web" --cliente prueba --sitio "$B"
 if [ $rc -eq 0 ] && echo "$out" | grep -q '3 URL en el sitemap' && echo "$out" | grep -q "$B/roto → 404"; then ok "auditoria-web lee el sitemap de robots.txt y encuentra el enlace roto"; else bad "auditoria-web ($rc: $out)"; fi
 echo "$out" | grep -q 'privado' && bad "auditoria-web respeta auditoria.rutas_privadas" || ok "auditoria-web respeta auditoria.rutas_privadas"
+echo "$out" | grep -q "X-Robots-Tag noindex/none" && echo "$out" | grep -q -- "- $B/b/ · noindex" && ok "auditoria-web: X-Robots-Tag noindex en una URL del sitemap" || bad "auditoria-web X-Robots-Tag ($out)"
+echo "$out" | grep -q "Texto principal fuera del HTML inicial" && echo "$out" | grep -q -- "- $B/b/ · [0-9]$" && ! echo "$out" | grep -q -- "- $B/a/ · " && ok "auditoria-web: texto fuera del HTML inicial (no cuenta el de <script>)" || bad "auditoria-web texto en el HTML ($out)"
+echo "$out" | grep -q "$B/a/ → $B/a.md → 404" && ok "auditoria-web: llms.txt v2, versión Markdown enlazada que no responde 200" || bad "auditoria-web Markdown roto ($out)"
+echo "$out" | sed -n '/Sin versión Markdown enlazada/,/^$/p' | grep -q -- "- $B/b/" && ! echo "$out" | sed -n '/Sin versión Markdown enlazada/,/^$/p' | grep -q -- "- $B/$" && ok "auditoria-web: llms.txt v2 por cabecera Link (portada) y por <link> (A); B sin ellos" || bad "auditoria-web rel alternate ($out)"
+echo "$out" | grep -q "Sin /llms.txt" && bad "auditoria-web: /llms.txt existe" || ok "auditoria-web: /llms.txt existe y no se avisa"
 si "auditoria-web deja su informe en datos/auditoria/" "grep -q 'Auditoría técnica' $D/datos/auditoria/$HOY.md"
 $C config prueba auditoria.rutas_privadas '[]' >/dev/null 2>&1
 corre "$HT/auditoria-web" --cliente prueba --sitio "$B" --sitemap "$B/sitemap-0.xml" --salida "$T/aud.md"

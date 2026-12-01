@@ -7,6 +7,14 @@ Revisa cada URL del sitemap (sin seguir redirecciones) y los enlaces internos qu
 códigos de estado, redirecciones (302/307 y cadenas), canonical, noindex, longitud y duplicados de <title>,
 meta descripción, número de H1, imágenes sin alt, enlaces internos rotos y páginas huérfanas (en el sitemap,
 pero sin ningún enlace interno que apunte a ellas).
+Para agentes de IA (sin ejecutar JavaScript, como la mayoría de ellos):
+- X-Robots-Tag con noindex/none en una URL del sitemap (la cabecera manda igual que la meta robots).
+- Texto principal en el HTML servido: una página con menos de 80 palabras visibles en el HTML inicial depende de
+  JavaScript para mostrar su contenido, y los rastreadores de IA no lo ejecutan.
+- llms.txt v2 (https://llmstxt.org/changes): que exista /llms.txt y que cada página enlace su versión Markdown
+  (rel="alternate" type="text/markdown") y el llms.txt que la cubre (rel="describedby"), en <link> o en la cabecera
+  Link; las URL enlazadas tienen que responder 200. La sección «Optional» ya no tiene significado especial: no se
+  comprueba.
 
 De cliente.json lee: url (o --sitio) y auditoria.rutas_privadas (lista opcional de prefijos de ruta detrás de
 login, cuyo 302 es lo esperado y no se revisan). Sitemap: --sitemap, o los de robots.txt más /sitemap-index.xml,
@@ -42,7 +50,9 @@ def pedir(url, cuerpo=True):
     try:
         with ABRIR.open(req, timeout=25) as r:
             datos = r.read().decode("utf-8", "replace") if cuerpo else ""
-            return r.status, dict(r.headers), datos
+            cab = dict(r.headers)
+            cab["Link"] = ", ".join(r.headers.get_all("Link") or [])   # puede venir repetida
+            return r.status, cab, datos
     except urllib.error.HTTPError as e:
         return e.code, dict(e.headers or {}), ""
     except Exception as e:
@@ -55,6 +65,8 @@ class Pagina(HTMLParser):
         self.titulo, self.en_titulo, self.h1 = "", False, 0
         self.meta, self.canonical, self.robots = None, None, ""
         self.enlaces, self.imgs_sin_alt = [], 0
+        self.markdown, self.describedby = None, []     # llms.txt v2
+        self.palabras, self._oculto = 0, 0             # texto visible en el HTML servido (sin ejecutar JavaScript)
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
@@ -68,6 +80,12 @@ class Pagina(HTMLParser):
             self.robots = (a.get("content") or "").lower()
         elif tag == "link" and (a.get("rel") or "").lower() == "canonical":
             self.canonical = a.get("href")
+        elif tag == "link" and "alternate" in (a.get("rel") or "").lower().split() and (a.get("type") or "").lower().startswith("text/markdown"):
+            self.markdown = self.markdown or a.get("href")
+        elif tag == "link" and "describedby" in (a.get("rel") or "").lower().split():
+            self.describedby.append(a.get("href") or "")
+        elif tag in ("script", "style", "noscript", "template", "svg"):
+            self._oculto += 1
         elif tag == "a" and a.get("href"):
             self.enlaces.append(a["href"])
         elif tag == "img" and not (a.get("alt") or "").strip() and a.get("role") != "presentation" and a.get("aria-hidden") != "true":
@@ -76,10 +94,31 @@ class Pagina(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "title":
             self.en_titulo = False
+        elif tag in ("script", "style", "noscript", "template", "svg") and self._oculto:
+            self._oculto -= 1
 
     def handle_data(self, data):
         if self.en_titulo:
             self.titulo += data
+        elif not self._oculto:
+            self.palabras += len(re.findall(r"\w{2,}", data))
+
+
+def enlaces_cabecera(link: str) -> tuple:
+    """(markdown, describedby) de una cabecera Link: <url>; rel="alternate"; type="text/markdown", <url>; rel="describedby"."""
+    md, desc = None, []
+    for parte in re.findall(r"<([^>]*)>([^<]*)", link or ""):
+        url, params = parte[0], parte[1].lower()
+        rels = re.findall(r'rel\s*=\s*"?([^";,]+)', params)
+        rel = " ".join(rels).split()
+        if "alternate" in rel and "text/markdown" in params:
+            md = md or url
+        if "describedby" in rel:
+            desc.append(url)
+    return md, desc
+
+
+MIN_PALABRAS = 80
 
 
 def sitemaps_por_defecto(sitio):
@@ -152,6 +191,8 @@ def main():
             paginas[u] = (st, cab, pg)
 
     titulos = collections.defaultdict(list)
+    alternativas, descritas = collections.defaultdict(list), collections.defaultdict(list)
+    sin_markdown, sin_describedby = [], []
     entrantes = collections.Counter()
     enlaces_internos = set()
     for u, (st, cab, pg) in paginas.items():
@@ -175,8 +216,25 @@ def main():
             problemas["Canonical distinta de la URL del sitemap"].append(f"{u} → {pg.canonical}")
         if not pg.canonical:
             problemas["Sin canonical"].append(u)
-        if "noindex" in pg.robots:
+        if "noindex" in pg.robots or re.search(r"\bnone\b", pg.robots):
             problemas["noindex en una URL del sitemap"].append(u)
+        xrt = (cab.get("X-Robots-Tag") or cab.get("x-robots-tag") or "").lower()
+        if "noindex" in xrt or re.search(r"\bnone\b", xrt):
+            problemas["X-Robots-Tag noindex/none en una URL del sitemap (la cabecera manda igual que la meta)"].append(f"{u} · {xrt}")
+        if pg.palabras < MIN_PALABRAS:
+            problemas[f"Texto principal fuera del HTML inicial (menos de {MIN_PALABRAS} palabras sin ejecutar JavaScript)"].append(f"{u} · {pg.palabras}")
+        md_cab, desc_cab = enlaces_cabecera(cab.get("Link") or cab.get("link") or "")
+        md = pg.markdown or md_cab
+        # describedby puede apuntar a varias cosas (p. ej. ai-catalog.json): la v2 pide que una sea el llms.txt
+        desc = next((d for d in pg.describedby + desc_cab if urllib.parse.urlparse(d).path.endswith("llms.txt")), None)
+        if md:
+            alternativas[urllib.parse.urljoin(u, md)].append(u)
+        else:
+            sin_markdown.append(u)
+        if desc:
+            descritas[urllib.parse.urljoin(u, desc)].append(u)
+        else:
+            sin_describedby.append(u)
         if pg.imgs_sin_alt:
             problemas["Imágenes sin texto alternativo"].append(f"{u} · {pg.imgs_sin_alt}")
         for h in pg.enlaces:
@@ -200,6 +258,21 @@ def main():
                 problemas["Enlace interno a una redirección temporal"].append(f"{n} → {st} {cab.get('Location') or cab.get('location') or ''}")
             elif st in (301, 308):
                 problemas["Enlace interno que pasa por una redirección (enlazar al destino)"].append(f"{n} → {cab.get('Location') or cab.get('location') or ''}")
+
+    # llms.txt v2: el fichero, la versión Markdown de cada página y el llms.txt que la cubre (deben responder 200)
+    st_llms, _, _ = pedir(f"{sitio}/llms.txt", cuerpo=False)
+    if st_llms != 200:
+        problemas["Sin /llms.txt (o no responde 200)"].append(f"{sitio}/llms.txt → {st_llms}")
+    if sin_markdown:
+        problemas["Sin versión Markdown enlazada (llms.txt v2: rel=\"alternate\" type=\"text/markdown\")"] += sin_markdown
+    if sin_describedby:
+        problemas["Sin rel=\"describedby\" hacia el llms.txt que la cubre (llms.txt v2; otro describedby no cuenta)"] += sin_describedby
+    destinos = sorted(set(alternativas) | set(descritas))
+    with cf.ThreadPoolExecutor(8) as ex:
+        for d, (st, _, _) in zip(destinos, ex.map(lambda u: pedir(u, cuerpo=False), destinos)):
+            if st != 200:
+                for origen in alternativas.get(d, []) + descritas.get(d, []):
+                    problemas["Enlace de llms.txt v2 (Markdown o describedby) que no responde 200"].append(f"{origen} → {d} → {st}")
 
     portada = sitio.rstrip("/")
     for u, (st, _, _) in paginas.items():
