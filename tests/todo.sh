@@ -10,6 +10,9 @@ fail=0; n=0
 TRAMPA=$(mktemp -d); trap 'rm -rf "$TRAMPA"' EXIT
 printf '#!/bin/sh\necho "$*" >> "%s/llamadas"\nexit 97\n' "$TRAMPA" > "$TRAMPA/hermes"; chmod +x "$TRAMPA/hermes"
 export PATH="$TRAMPA:$PATH"
+# Y los perfiles del Hermes de verdad no pueden cambiar (el doble con el HOME real también los creaba).
+perfiles() { ls "$HOME/.hermes/profiles" 2>/dev/null | sort; }
+ANTES=$(perfiles)
 for t in tests/*.sh; do
   [ "$t" = tests/todo.sh ] && continue
   n=$((n + 1))
@@ -18,6 +21,9 @@ for t in tests/*.sh; do
   else echo FALLA; echo "$out" | grep -E 'FAIL|Error|Traceback' | head -5; fail=1; fi
 done
 [ "$n" -gt 0 ] || echo "(aún no hay pruebas)"
+if [ "$(perfiles)" != "$ANTES" ]; then
+  echo "FALLA: alguna prueba cambió los perfiles del Hermes de verdad:"; diff <(echo "$ANTES") <(perfiles) | head -5; fail=1
+fi
 if [ -s "$TRAMPA/llamadas" ]; then
   echo "FALLA: alguna prueba llamó al Hermes de verdad (usa HERMES_BIN=tests/dobles/hermes y un HOME temporal):"
   head -5 "$TRAMPA/llamadas"; fail=1

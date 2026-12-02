@@ -5,6 +5,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export HERMES_SEO_HOME="$T/home" HERMES_BIN="$ROOT/tests/dobles/hermes" HSEO_EJECUTORES="$ROOT/tests/dobles"
 export FALSO_LLAMADAS="$T/llamadas" FALSO_TABLEROS="$T/tableros"
+# Casa temporal: el doble de hermes escribe en $HOME/.hermes/profiles (con la casa real creaba seo-p-web y seo-p-otra).
+export HOME="$T/casa"; mkdir -p "$HOME/.hermes"
 fail=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fail=1; }
 H="$ROOT/hseo"; G="$ROOT/encargado/guardia.py"; A="$ROOT"
 $H alta web web.com >/dev/null; $H alta otra otra.com >/dev/null
