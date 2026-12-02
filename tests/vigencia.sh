@@ -9,7 +9,7 @@ export FALSO_LLAMADAS="$T/llamadas" FALSO_TABLEROS="$T/tableros"
 P="$ROOT/plugin/hermes-seo"
 python3 "$P/hseo_clientes.py" alta web web.es --estado repo --nombre "La Web" >/dev/null
 python3 "$P/hseo_clientes.py" config web capacidades.publicacion '{"adaptador":"mcp","url":"https://web.es/mcp","seo":{"colecciones":{"/articulos/":"posts","/sintomas/":"sintomas"}}}' >/dev/null
-python3 "$P/hseo_clientes.py" config web vigencia '{"farmacos":["estradiol","tibolona"],"correo":"autora@web.es"}' >/dev/null
+python3 "$P/hseo_clientes.py" config web vigencia '{"farmacos":["estradiol","tibolona"],"correo":"autora@web.es","copia":"seo@web.es"}' >/dev/null
 python3 "$P/hseo_clientes.py" config web contacto '{"correo":"seo@web.es","canal":"ambos"}' >/dev/null
 python3 -I - "$P" "$T" <<'PY'
 import importlib.util, json, sys
@@ -110,6 +110,9 @@ r = V.al_terminar("web", eid)
 m = json.loads(Path(r["correo"]).read_text()) if r["correo"] else {}
 ok("con recomendaciones, correo a la autora (no al contacto) con el título y el estado",
    m.get("to") == "autora@web.es" and "Desabastecimiento de parches" in m.get("subject", "") and "borrador" in m["subject"]
-   and "2 recomendaciones" in m["subject"] and "decides tú" in m.get("text", ""), m)
+   and "2 recomendaciones" in m["subject"] and "decides tú" in m.get("text", "") and "escribe a seo@web.es" in m["text"], m)
+copias = [json.loads(x.read_text()) for x in (Path(V.B.home()) / "correo" / "salida").glob("*.json")]
+ok("y la copia a seo@, como otro correo igual", sorted(c["to"] for c in copias) == ["autora@web.es", "seo@web.es"]
+   and any(c["subject"].startswith("Copia: ") for c in copias), [c["to"] for c in copias])
 sys.exit(1 if fallos else 0)
 PY
