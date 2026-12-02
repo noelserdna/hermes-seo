@@ -221,3 +221,18 @@ Auditoría de código, seguridad, operación y eficacia SEO. Lo arreglado ese d�
   cerrar las tandas cuyo encargo se descarta; `cambios.jsonl` al terminar el despliegue y no al lanzarlo.
 - Respaldo de proveedor en los perfiles `seo-*`; vigilancia de la entrada del correo; ensayo de restauración de la copia.
 - Puerta de «tema y ángulo» tras investigar y freno de coste cuando el techo es bajo; `negocio.producto` obligatorio.
+
+## 02-12: la IA de Google según Search Console (`hseo ia google`)
+
+Desde el 01-12, el informe «Funciones de IA generativa» de Search Console (AI Overviews y AI Mode) da clics, impresiones
+y CTR. La API no lo expone: `searchanalytics.query` no tiene `type` para IA y `searchAppearance` no la distingue
+(comprobado el 02-12 con DesarrolloMCP: solo `PRODUCT_SNIPPETS`). Por eso se importa la exportación del panel:
+
+- `hseo ia google <web> importar <export.zip>`: lee los CSV (español o inglés; días, páginas, países, dispositivos) y
+  guarda `datos/ia-google/<desde>_<hasta>.json`. Sin CSV de días, pide `--desde/--hasta`.
+- `hseo ia google <web>`: último periodo, la búsqueda normal en esos días (de `metricas.db`), el periodo anterior del
+  mismo largo y las páginas que la IA enseña ≥100 veces con menos de un 0,5 % de clic.
+- El parte lleva una línea «🤖 IA de Google…» y, si la web tiene Search Console y no hay periodo de los últimos 35 días,
+  pide la exportación en «Falta:». La coordinadora importa el .zip que le llegue por Telegram (carta).
+- Pendiente: la «cuota de impresiones» por grupos de consultas (Insights) aún no sale en nuestras propiedades; cuando
+  salga, ver si la exportación la incluye.

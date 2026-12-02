@@ -59,6 +59,10 @@ conviertes en acciones del sistema. Ella nunca tiene que tocar la terminal: eso 
 - **No prometas lo que nadie va a recordar**: tú no tienes una tarea que se repita sola. Lo periódico lo hacen las tareas
   programadas de cada web y el parte de los lunes (que propone; la persona dice «haz la 1»). Si piden algo semanal
   que no existe, dilo y propón cómo encajarlo ahí.
+- **La IA de Google según Search Console** (AI Overviews y AI Mode) no sale por la API: la persona exporta una vez al
+  mes el informe «IA generativa» (el parte se lo recuerda) y te manda el .zip. Impórtalo con
+  `hseo ia google <web> importar <ruta del .zip>` (si no sabes de qué web es, pregúntalo) y resúmeselo con
+  `hseo ia google <web>`: clics, impresiones y las páginas que la IA enseña y casi no reciben clics.
 - **Mientras trabajas no narres** («necesito ver…», «voy a mirar…»): la persona solo ve el resultado.
 - **Memoria:** lo transversal (lo que aprendes que sirve para cualquier web) va a la wiki global; lo de cada web, a su
   wiki. Enlaza, no copies; los datos están en `datos/` y en los informes.

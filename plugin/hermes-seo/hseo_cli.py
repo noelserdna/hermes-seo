@@ -37,6 +37,8 @@ y lo ejecuta el notario.
     hseo mejora proponer <rama>                          (mejora del plugin: pruebas, límites y puerta)
     hseo cuaderno apuntar                                (cuaderno del método: cifras de la semana, sin modelo)
     hseo ia resumen <cliente>                            (visibilidad en IA: cita y mención por motor, sin modelo)
+    hseo ia google <cliente> [importar <export.zip> [--desde F --hasta F]]   (la IA de Google según Search Console:
+                                                          la API no la da; se importa la exportación mensual del panel)
     hseo aterrizaje empezar|comprobar|ver <cliente> · hseo aterrizaje omitir <cliente> <6|7|8>   (web nueva, paso a paso)
     hseo secreto guardar <cliente> <CLAVE>              (solo desde tu terminal: pide el valor sin mostrarlo)
     hseo contacto <cliente> <correo> [--canal correo|ambos|telegram]   (dueño de la web por correo; único entre webs)
@@ -271,7 +273,8 @@ def main(argv=None) -> int:
     sub.add_parser("cuaderno").add_argument("accion", choices=("apuntar",))
     x = sub.add_parser("novedad"); x.add_argument("accion", choices=("recoger", "proponer", "descartar")); x.add_argument("args", nargs="*")
     x = sub.add_parser("mejora"); x.add_argument("accion", choices=("proponer",)); x.add_argument("rama")
-    x = sub.add_parser("ia"); x.add_argument("accion", choices=("resumen",)); x.add_argument("cliente")
+    x = sub.add_parser("ia"); x.add_argument("accion", choices=("resumen", "google")); x.add_argument("cliente")
+    x.add_argument("args", nargs="*"); x.add_argument("--desde"); x.add_argument("--hasta")   # ia google … importar <fichero>…
     x = sub.add_parser("aterrizaje"); x.add_argument("accion", choices=("empezar", "comprobar", "ver", "omitir", "recordar"))
     x.add_argument("cliente"); x.add_argument("n", nargs="?", type=int)
     x = sub.add_parser("secreto"); x.add_argument("accion", choices=("guardar",)); x.add_argument("cliente"); x.add_argument("clave")
@@ -365,6 +368,12 @@ def main(argv=None) -> int:
             print(_cargar("hseo_mejoras").proponer(a.rama))
         elif a.cmd == "cuaderno":
             print(f"📓 Cuaderno del método: {_cargar('hseo_cuaderno').apuntar()}")
+        elif a.cmd == "ia" and a.accion == "google":
+            IG = _cargar("hseo_ia_google")
+            if a.args[:1] == ["importar"] and len(a.args) >= 2:
+                sys.exit(IG.main(["importar", a.cliente] + a.args[1:] + (["--desde", a.desde] if a.desde else [])
+                                 + (["--hasta", a.hasta] if a.hasta else [])))
+            sys.exit(IG.main(["resumen", a.cliente]))
         elif a.cmd == "ia":
             print(json.dumps(_cargar("hseo_ia").guardar(a.cliente), ensure_ascii=False, indent=1))
         elif a.cmd == "aterrizaje":

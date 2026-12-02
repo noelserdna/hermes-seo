@@ -262,8 +262,16 @@ def generar(slug: str, ahora: float | None = None) -> dict:
         google["anunciadas"] = G.anunciadas()
     except Exception:   # noqa: BLE001
         pass
+    ia_google = {}
+    try:   # la IA de Google según Search Console (exportación mensual del panel: la API no la da)
+        IG = _cargar("hseo_ia_google")
+        ia_google = IG.resumen(slug)
+        if ia_google.get("toca"):
+            faltan.append(ia_google["toca"])
+    except Exception:   # noqa: BLE001
+        pass
     return {"web": slug, "nombre": cfg.get("nombre") or slug, "fecha": datetime.now(timezone.utc).date().isoformat(),
-            "google": google,
+            "google": google, "ia_google": ia_google if ia_google.get("hay_datos") else None,
             "cifras": r if r.get("hay_datos") else None, "web_propia": _analitica(slug, faltan), "faltan": faltan, "hecho": hecho,
             "publicado": [{"url": x.get("url"), "clase": x.get("clase")} for x in publicado],
             "puertas": [{"id": p["id"], "titulo": p["titulo"], "creada": p.get("creada")} for p in puertas],
@@ -301,6 +309,8 @@ def texto(parte: dict) -> str:
         l.append(f"Blog ({b['publicados']} artículos): {_miles(b['visitas'])} visitas este mes · desde buscadores {_miles(b['buscadores'])} · desde IA {_miles(b['ia'])}")
     if google and w.get("mes"):   # primero lo que vende la web; después, las búsquedas
         l.append(google)
+    if parte.get("ia_google"):
+        l.append(_cargar("hseo_ia_google").linea(parte["ia_google"]))
     g = parte.get("google") or {}
     if g.get("aviso"):
         l.append(f"⚠️ {g['aviso']}")
