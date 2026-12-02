@@ -7,4 +7,7 @@ if [ -z "$PY" ]; then
   done
 fi
 [ -n "$PY" ] || { echo "ok   (se salta: no hay un Python de Hermes con python-telegram-bot)"; exit 0; }
-exec "$PY" "$(dirname "$0")/plugin_telegram.py"
+# Nunca el Hermes de verdad: el doble y una casa temporal (antes creaba tableros en el Hermes real).
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+export HERMES_BIN="$(cd "$(dirname "$0")" && pwd)/dobles/hermes" HOME="$T/casa" FALSO_LLAMADAS="$T/llamadas" FALSO_TABLEROS="$T/tableros"; mkdir -p "$HOME"
+"$PY" "$(dirname "$0")/plugin_telegram.py"

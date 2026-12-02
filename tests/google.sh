@@ -4,7 +4,7 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-export HERMES_SEO_HOME="$T/home" HSEO_URL_GOOGLE_ESTADO="$ROOT/tests/dobles/google-incidentes.json"
+export HOME="$T/casa" HERMES_BIN="$ROOT/tests/dobles/hermes" FALSO_LLAMADAS="$T/llamadas"; mkdir -p "$HOME"; export HERMES_SEO_HOME="$T/home" HSEO_URL_GOOGLE_ESTADO="$ROOT/tests/dobles/google-incidentes.json"
 fail=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fail=1; }
 si() { if eval "$2" >/dev/null 2>&1; then ok "$1"; else bad "$1"; fi; }
 G="python3 $ROOT/plugin/hermes-seo/hseo_google.py"

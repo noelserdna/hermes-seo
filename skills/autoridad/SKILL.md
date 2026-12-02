@@ -1,7 +1,7 @@
 ---
 name: autoridad
 description: "Autoridad y presencia: dónde citan los buscadores y las IA a otros y no a la web, y hasta 4 gestiones para estar ahí, con el texto listo."
-version: 0.2.0
+version: 0.3.0
 metadata:
   hermes:
     tags: [SEO, GEO, hermes-seo]
@@ -31,6 +31,10 @@ y propone cómo estar ahí.
      pregunta sin respuesta, datos estructurados, unificar cifras); **`persona`** para todo lo que se hace fuera
      (altas, PR a repos ajenos, correos, foros);
    - `texto`: el texto listo para pegar (en el idioma del destino), honesto, sin intercambio de enlaces ni spam;
+   - **nunca a un competidor**: nada de correos, PR ni peticiones de enlace o mención a quien vende lo mismo que la
+     web (otra academia, otro curso, otra consulta, otro producto del mismo tipo), aunque las IA lo citen más. Si un
+     competidor gana en las citas, la gestión es una `pieza-propia`: la mejor página de la web para esa pregunta, al
+     día. Descártalo en «Qué se revisó» con el motivo «competidor»;
    - `por_que`: el dato de `datos-citas.json` que la justifica; `como_se_mide`: qué mirar después.
 4. Escribe **`gestiones.json`** (`{"gestiones": [...]}`) y **`gestiones.md`** (lo mismo para una persona: una sección por
    gestión con su texto). Nada de enviar, publicar ni dar de alta nada: eso lo decide una persona en la puerta.

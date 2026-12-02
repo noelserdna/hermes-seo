@@ -4,7 +4,7 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-export HERMES_SEO_HOME="$T/home"
+export HERMES_SEO_HOME="$T/home" HOME="$T/casa" HERMES_BIN="$ROOT/tests/dobles/hermes" FALSO_LLAMADAS="$T/llamadas"; mkdir -p "$HOME"
 fail=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fail=1; }
 "$ROOT/hseo" alta web web.com >/dev/null
 REPO="$T/repo"; mkdir -p "$REPO/src"; git -C "$REPO" init -q -b main
