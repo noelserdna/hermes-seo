@@ -114,5 +114,26 @@ ok("con recomendaciones, correo a la autora (no al contacto) con el título y el
 copias = [json.loads(x.read_text()) for x in (Path(V.B.home()) / "correo" / "salida").glob("*.json")]
 ok("y la copia a seo@, como otro correo igual", sorted(c["to"] for c in copias) == ["autora@web.es", "seo@web.es"]
    and any(c["subject"].startswith("Copia: ") for c in copias), [c["to"] for c in copias])
+# desde el buzón de la web por su MCP
+C.config("web", "vigencia.buzon", "seo@web.es")
+for x in (Path(V.B.home()) / "correo" / "salida").glob("*.json"):
+    x.unlink()
+llamadas = []
+def mcp_buzon(slug, h, args=None, escribir=False):
+    llamadas.append((h, args, escribir))
+    return {"sendToken": "tok"} if h.endswith("preview_email") else {"ok": True}
+M.llamar = mcp_buzon
+r = V.al_terminar("web", eid)
+ok("con buzón, sale desde el buzón de la web (vista previa + envío idempotente) y no por el sistema",
+   [c[0] for c in llamadas] == ["emdash-buzon__preview_email", "emdash-buzon__send"]
+   and llamadas[0][1]["mailbox"] == "seo@web.es" and llamadas[0][1]["to"] == "autora@web.es"
+   and "No respondas" not in llamadas[0][1]["text"] and llamadas[1][1]["requestId"] == f"vigencia-{eid}"
+   and not list((Path(V.B.home()) / "correo" / "salida").glob("*.json")) and "buzón" in r["correo"], (llamadas, r))
+def mcp_roto(slug, h, args=None, escribir=False):
+    raise V.B.Rechazo("sin permiso")
+M.llamar = mcp_roto
+r = V.al_terminar("web", eid)
+ok("si el buzón falla, sale por el sistema (con la copia)",
+   sorted(json.loads(x.read_text())["to"] for x in (Path(V.B.home()) / "correo" / "salida").glob("*.json")) == ["autora@web.es", "seo@web.es"], r)
 sys.exit(1 if fallos else 0)
 PY

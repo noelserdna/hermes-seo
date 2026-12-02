@@ -13,7 +13,9 @@ Qué pieza toca cada día, por este orden:
 
 cliente.json → vigencia: {"farmacos": ["estradiol", "progesterona", …],   principios activos que se vigilan en la AEMPS
                           "correo": "persona@dominio",                    a quién va (por defecto, el contacto de la web)
-                          "copia": "otra@dominio",                        copia (sale como un segundo correo igual)
+                          "buzon": "seo@dominio",                         envía desde el buzón de la web por su MCP
+                                                                          (emdash-buzon); si falla, por el sistema
+                          "copia": "otra@dominio",                        copia (solo por el sistema: un segundo correo)
                           "prioritarias": ["slug", …]}                    además de las que hablan de desabastecimiento
 cliente.json → crons.vigencia: "0 7 * * *"   (la activa; sin él no corre)
 
@@ -311,16 +313,33 @@ def al_terminar(slug: str, eid: str) -> dict:
         titulo = str(pieza.get("titulo") or url)
         estado = "borrador" if pieza.get("estado") == "draft" else "publicado"
         asunto = f"Actualizar «{titulo[:90]}» ({estado}): {n} {'recomendaciones' if n > 1 else 'recomendación'}"
-        contacto = _cargar("hseo_correo").contacto(slug)["correo"]
-        cuerpo = (md.read_text(errors="replace").strip() + "\n\n—\nRevisión automática de vigencia de "
-                  f"{cfg.get('nombre') or slug}. Son recomendaciones: el texto no se ha tocado; decides tú qué incorporar."
-                  + (f"\nNo respondas a este correo: si quieres comentar algo, escribe a {contacto}." if contacto else ""))
-        CO = _cargar("hseo_correo")
-        f = CO.encolar(slug, asunto, cuerpo, tipo="vigencia", para=str(_cfg(slug).get("correo") or ""))
-        enviado = str(f) if f else None
-        copia = str(_cfg(slug).get("copia") or "").strip()
-        if f and copia:   # el servicio de correo manda a un destinatario: la copia sale como otro correo igual
-            CO.encolar(slug, f"Copia: {asunto}", cuerpo, tipo="vigencia", para=copia)
+        v = _cfg(slug)
+        buzon = str(v.get("buzon") or "").strip()
+        para = str(v.get("correo") or "").strip()
+        texto = md.read_text(errors="replace").strip() + ("\n\n—\nRevisión automática de vigencia de "
+                 f"{cfg.get('nombre') or slug}. Son recomendaciones: el texto no se ha tocado; decides tú qué incorporar.")
+        if buzon and para:
+            # desde el buzón de la propia web (su MCP): sale de su dirección, la respuesta vuelve a ese buzón y el
+            # enviado queda guardado allí, así que no hace falta copia aparte ni pedir que no responda
+            try:
+                M = _cargar("hseo_mcp")
+                pre = M.llamar(slug, v.get("herramienta_previa") or "emdash-buzon__preview_email",
+                               {"mailbox": buzon, "to": para, "subject": asunto[:500], "text": texto[:50000]}, escribir=True)
+                M.llamar(slug, v.get("herramienta_envio") or "emdash-buzon__send",
+                             {"sendToken": pre["sendToken"], "requestId": f"vigencia-{eid}"}, escribir=True)
+                enviado = f"buzón {buzon} → {para}"
+            except Exception as x:   # noqa: BLE001 — si el buzón falla, sale por el correo del sistema
+                fallo = str(x)[:300]
+                B.anotar(_dir(slug) / "historial.jsonl", {"ts": B.ahora(), "url": url, "encargo": eid, "buzon_error": fallo})
+        if not enviado:
+            CO = _cargar("hseo_correo")
+            contacto = buzon or CO.contacto(slug)["correo"]
+            cuerpo = texto + (f"\nNo respondas a este correo: si quieres comentar algo, escribe a {contacto}." if contacto else "")
+            f = CO.encolar(slug, asunto, cuerpo, tipo="vigencia", para=para)
+            enviado = str(f) if f else None
+            copia = str(v.get("copia") or "").strip()
+            if f and copia:   # el servicio de correo manda a un destinatario: la copia sale como otro correo igual
+                CO.encolar(slug, f"Copia: {asunto}", cuerpo, tipo="vigencia", para=copia)
     B.anotar(_dir(slug) / "historial.jsonl", {"ts": B.ahora(), "url": url, "encargo": eid, "recomendaciones": n,
                                               "correo": bool(enviado)})
     return {"recomendaciones": n, "correo": enviado}
