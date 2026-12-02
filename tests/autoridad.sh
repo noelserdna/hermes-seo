@@ -28,11 +28,12 @@ si "la etapa recibe datos-citas.json (prepara)" "[ -f $D/datos-citas.json ]"
 cat > $D/gestiones.json <<'J'
 {"gestiones": [{"n": 1, "destino": "glama.ai", "tipo": "ficha-directorio", "quien": "persona", "texto": "Alta del servidor"},
                {"n": 2, "destino": "Página de respuesta", "tipo": "pieza-propia", "quien": "sistema", "texto": "Página que responde «mejor curso»"},
-               {"n": 3, "destino": "reddit", "tipo": "respuesta-foro", "quien": "persona", "texto": "Respuesta útil"}]}
+               {"n": 3, "destino": "reddit", "tipo": "respuesta-foro", "quien": "persona", "texto": "Respuesta útil"},
+               {"n": 4, "destino": "Guía nueva", "tipo": "pagina-nueva", "quien": "sistema", "texto": "Artículo que responde «cómo empezar»"}]}
 J
 G=$(echo "$OUT" | jq -r '.puerta // empty')
 si "abre la puerta con «Todas / Solo algunas / No»" "[ -n '$G' ] && python3 $P/hseo_puertas.py ver $G | jq -e '[.opciones[].verbo] == [\"acepto\",\"algunas\",\"rechazo\"]'"
-si "«Solo algunas: 1,2»: lanza la del sistema y apunta la tuya" "python3 $P/hseo_puertas.py decidir-local $G algunas '1,2' | grep -q 'lanzadas cambio-seo-' && [ \$(grep -c '\"quien\": \"persona\"' $HERMES_SEO_HOME/clientes/web/gestiones.jsonl) = 1 ]"
+si "«Solo algunas: 1,2,4»: lanza la del sistema (la página nueva como artículo) y apunta la tuya" "python3 $P/hseo_puertas.py decidir-local $G algunas '1,2,4' | grep -q 'lanzadas cambio-seo-.*, articulo-' && [ \$(grep -c '\"quien\": \"persona\"' $HERMES_SEO_HOME/clientes/web/gestiones.jsonl) = 1 ]"
 si "la gestión tuya sale en el parte" "$H parte web --no-guardar | grep -q 'Tu parte (autoridad.*1. glama.ai'"
 si "marcarla hecha la quita" "$H gestion hecha web 1 https://glama.ai/web && ! $H parte web --no-guardar | grep -q 'Tu parte'"
 exit $fail

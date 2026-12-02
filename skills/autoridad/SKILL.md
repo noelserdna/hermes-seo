@@ -27,13 +27,14 @@ y propone cómo estar ahí.
    quién escribe la comparativa y cómo contactarle, si el foro tiene un hilo donde la respuesta encaja de verdad.
 3. Escoge **como mucho 4 gestiones**, las de más efecto con menos esfuerzo. Cada una:
    - `n`, `destino` (nombre), `url`, `tipo` (`ficha-directorio`, `pr-lista`, `correo-autor`, `respuesta-foro`,
-     `pieza-propia`), `quien`: **`sistema`** solo si es un cambio en la PROPIA web (una página que responda a una
+     `pagina-nueva` (una página o artículo nuevo de la web: va por la cadena de artículo, con investigación y
+     verificación), `pieza-propia` (un cambio en lo que ya existe: datos estructurados, unificar cifras, retocar una página)), `quien`: **`sistema`** solo si es un cambio en la PROPIA web (una página que responda a una
      pregunta sin respuesta, datos estructurados, unificar cifras); **`persona`** para todo lo que se hace fuera
      (altas, PR a repos ajenos, correos, foros);
    - `texto`: el texto listo para pegar (en el idioma del destino), honesto, sin intercambio de enlaces ni spam;
    - **nunca a un competidor**: nada de correos, PR ni peticiones de enlace o mención a quien vende lo mismo que la
      web (otra academia, otro curso, otra consulta, otro producto del mismo tipo), aunque las IA lo citen más. Si un
-     competidor gana en las citas, la gestión es una `pieza-propia`: la mejor página de la web para esa pregunta, al
+     competidor gana en las citas, la gestión es una `pagina-nueva` (o una `pieza-propia` si basta con mejorar una que ya existe): la mejor página de la web para esa pregunta, al
      día. Descártalo en «Qué se revisó» con el motivo «competidor»;
    - `por_que`: el dato de `datos-citas.json` que la justifica; `como_se_mide`: qué mirar después.
 4. Escribe **`gestiones.json`** (`{"gestiones": [...]}`) y **`gestiones.md`** (lo mismo para una persona: una sección por

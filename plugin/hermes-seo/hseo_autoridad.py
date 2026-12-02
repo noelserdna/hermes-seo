@@ -6,7 +6,7 @@ foros), no solo en la propia web. Sustituye a «difusión».
   gestiones  la etapa (seo-investigador) visita las mejores fuentes y deja ≤4 gestiones en gestiones.json:
              {n, destino, url, tipo, quien: sistema|persona, texto, por_que, como_se_mide}
   puerta     «📣 Todas / ☑️ Solo algunas (1,3) / ❌ No»: al aprobar, cada gestión va a clientes/<web>/gestiones.jsonl;
-             las de «sistema» (cambios en la propia web) se lanzan como cambio-seo; las de «persona» salen en el parte
+             las de «sistema» se lanzan: una página nueva (tipo pagina-nueva) como artículo, el resto como cambio-seo; las de «persona» salen en el parte
              hasta que se marcan hechas (hseo gestion hecha <web> <n> <url>).
 Nada se envía solo a terceros: altas, PR a listas ajenas, correos a autores o foros los hace la persona.
 """
@@ -107,8 +107,14 @@ def aplicar(slug: str, eid: str, seleccion: list | None, firma: str) -> str:
                "como_se_mide": g.get("como_se_mide"), "estado": "pendiente", "firma": firma}
         if g.get("quien") == "sistema":
             try:
-                e = E.lanzar(slug, "cambio-seo", {"que": f"Gestión de autoridad: {g.get('destino')}. {g.get('texto', '')}"[:1500]},
-                             quien=f"autoridad ({firma})", en_lugar_de=eid)
+                # Una página nueva es un artículo: cadena completa (investigar, verificar, leer) y cuenta para el
+                # tope semanal. Lo demás (datos estructurados, unificar cifras, retocar una página) es un cambio técnico.
+                if g.get("tipo") == "pagina-nueva":
+                    e = E.lanzar(slug, "articulo", {"tema": f"{g.get('destino')}. {g.get('texto', '')}"[:1500]},
+                                 quien=f"autoridad ({firma})", en_lugar_de=eid)
+                else:
+                    e = E.lanzar(slug, "cambio-seo", {"que": f"Gestión de autoridad: {g.get('destino')}. {g.get('texto', '')}"[:1500]},
+                                 quien=f"autoridad ({firma})", en_lugar_de=eid)
                 reg.update(estado="lanzada", lanzado=e["id"]); lanzadas.append(e["id"])
             except Rechazo as x:
                 reg.update(estado="no-lanzada", motivo=str(x)[:200]); fallidas.append(f"{g.get('destino')} ({str(x)[:120]})")
