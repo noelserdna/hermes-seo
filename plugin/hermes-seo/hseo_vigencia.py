@@ -5,8 +5,9 @@ Sin modelo (este módulo): el inventario, qué pieza toca, los datos de suminist
 el correo. Con modelo: la etapa `vigencia` (skill del mismo nombre), que contrasta lo que dice la pieza.
 
 Qué pieza toca cada día, por este orden:
-  1. Las que tratan de suministro o desabastecimiento («prioritarias») y mencionan un medicamento cuyo estado en la
-     AEMPS ha cambiado desde su última revisión; y, aunque no cambie nada, cada 7 días como mucho.
+  1. Las dedicadas al suministro o desabastecimiento (por su título o dirección, o en «prioritarias»): en cuanto cambia
+     en la AEMPS un medicamento que mencionan, y aunque no cambie nada, cada 7 días como mucho. Las que solo lo
+     mencionan de pasada, cada 30 días como mucho.
   2. Las que nunca se han revisado: primero las publicadas, después los borradores (los tocados más recientemente antes).
   3. La revisada hace más tiempo.
 
@@ -49,7 +50,8 @@ C = _cargar("hseo_clientes")
 Rechazo = B.Rechazo
 
 CIMA = "https://cima.aemps.es/cima/rest/psuministro"
-CADA_PRIORITARIA = 7   # días como mucho entre dos revisiones de una pieza prioritaria
+CADA_PRIORITARIA = 7   # días como mucho entre dos revisiones de una pieza dedicada al suministro
+CADA_MENCION = 30      # … y de una que solo lo menciona
 SUMINISTRO = re.compile(r"(?i)desabastec|problemas? de suministro|falta de (stock|existencias)|rotura de stock")
 NO_TEXTO = {"_key", "_type", "id", "provider", "filename", "mimeType", "storageKey", "blurhash", "dominantColor", "style",
             "listItem", "markDefs", "level", "width", "height", "meta", "featured_image", "marks"}
@@ -195,7 +197,14 @@ def _menciona(texto: str, farmacos) -> list:
 
 # ── qué pieza toca ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def _prioritaria(slug: str, p: dict) -> bool:
-    return p["slug"] in (_cfg(slug).get("prioritarias") or []) or bool(SUMINISTRO.search(p["texto"]))
+    """Dedicada al suministro (por su título o su dirección) o marcada a mano: cada semana y tras cada cambio."""
+    return p["slug"] in (_cfg(slug).get("prioritarias") or []) or bool(
+        SUMINISTRO.search(p["titulo"]) or SUMINISTRO.search(p["slug"].replace("-", " ")))
+
+
+def _lo_menciona(p: dict) -> bool:
+    """La menciona de pasada: cada mes como mucho (si fueran semanales, coparían todos los días)."""
+    return bool(SUMINISTRO.search(p["texto"]))
 
 
 def elegir(slug: str, piezas: list | None = None, hoy: date | None = None) -> dict | None:
@@ -223,6 +232,9 @@ def elegir(slug: str, piezas: list | None = None, hoy: date | None = None) -> di
     for p in sorted(prio, key=lambda p: p.get("ultima") or ""):
         if dias(p) is None or dias(p) >= CADA_PRIORITARIA:
             return {**p, "motivo": "trata de suministro: se revisa cada semana"}
+    for p in sorted((p for p in piezas if p not in prio and _lo_menciona(p) and p.get("ultima")), key=lambda p: p["ultima"]):
+        if dias(p) >= CADA_MENCION:
+            return {**p, "motivo": f"menciona el suministro de medicamentos: se revisa cada mes (la última, {p['ultima']})"}
     nuevas = [p for p in piezas if not p.get("ultima")]
     if nuevas:
         nuevas.sort(key=lambda p: p.get("actualizado") or "", reverse=True)   # borradores: los tocados hace poco antes

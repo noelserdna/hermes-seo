@@ -39,7 +39,7 @@ PIEZAS = {"posts": [
               "references": [{"text": "Guía AEEM 2024", "url": "https://aeem.es/guia"}]}},
     {"slug": "desabastecimiento-parches", "status": "draft", "updatedAt": "2026-11-17T00:00:00Z",
      "data": {"title": "Desabastecimiento de parches", "content": [bloque("Hay desabastecimiento de parches de estradiol.", "https://aemps.gob.es/x")]}},
-    {"slug": "borrador-viejo", "status": "draft", "updatedAt": "2026-10-01T00:00:00Z", "data": {"title": "Viejo", "content": [bloque("Texto.")]}},
+    {"slug": "borrador-viejo", "status": "draft", "updatedAt": "2026-10-01T00:00:00Z", "data": {"title": "Viejo", "content": [bloque("Texto, con desabastecimiento de pasada.")]}},
     {"slug": "borrador-nuevo", "status": "draft", "updatedAt": "2026-11-30T00:00:00Z", "data": {"title": "Nuevo", "content": [bloque("Texto.")]}},
     {"slug": "en-papelera", "status": "trashed", "updatedAt": "2026-11-30T00:00:00Z", "data": {"title": "X"}}],
   "sintomas": [{"slug": "sofocos", "status": "published", "updatedAt": "2026-11-24T00:00:00Z",
@@ -72,6 +72,10 @@ ok("después, el borrador tocado más recientemente", p["slug"] == "borrador-nue
 revisada("https://web.es/articulos/borrador-nuevo", hoy); revisada("https://web.es/articulos/borrador-viejo", hoy - timedelta(days=1))
 ok("con todo revisado, la revisada hace más tiempo", V.elegir("web", hoy=hoy)["slug"] == "borrador-viejo")
 ok("la prioritaria vuelve a los 7 días", V.elegir("web", hoy=hoy + timedelta(days=7))["slug"] == "desabastecimiento-parches")
+revisada("https://web.es/articulos/desabastecimiento-parches", hoy + timedelta(days=29))
+p = V.elegir("web", hoy=hoy + timedelta(days=30))
+ok("la que solo lo menciona vuelve a los 30 días", p["slug"] == "borrador-viejo" and "cada mes" in p["motivo"], p)
+revisada("https://web.es/articulos/desabastecimiento-parches", hoy)
 CIMA["estradiol"].append({"cn": "2", "nombre": "EVOPAD 25", "fini": 0, "activo": True})
 f = V.suministro("web", hoy + timedelta(days=1))
 ok("un problema de suministro nuevo se detecta", f["cambios"].get("estradiol", {}).get("nuevos") == ["EVOPAD 25"], f["cambios"])
