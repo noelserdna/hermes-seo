@@ -132,6 +132,9 @@ def preparar(slug: str, d: Path, nombre: str) -> None:
         datos = _cargar("hseo_datos").resumen(slug, 28)
     elif nombre == "citas":
         datos = _cargar("hseo_autoridad").citas(slug)
+    elif nombre == "vigencia":   # escribe él mismo datos-vigencia.json (texto de hoy de la pieza y suministro)
+        _cargar("hseo_vigencia").preparar(slug, d)
+        return
     else:
         return
     (d / f"datos-{nombre}.json").write_text(json.dumps(datos, ensure_ascii=False, indent=1))
@@ -235,6 +238,11 @@ def fin(slug: str, eid: str, etapa: str, res: dict, t0: float) -> dict:
             return res
     if res.get("outcome") == "done" and ultima and isinstance(PL.cargar(enc["pipeline"], slug).get("memoria"), dict):
         _cargar("hseo_wiki").de_salida(slug, eid, PL.cargar(enc["pipeline"], slug)["memoria"])
+    if res.get("outcome") == "done" and ultima and PL.cargar(enc["pipeline"], slug).get("al_terminar") == "vigencia":
+        try:   # anota la revisión y, si hay recomendaciones, manda el correo (sin puerta: decide la autora)
+            res["vigencia"] = _cargar("hseo_vigencia").al_terminar(slug, eid)
+        except Exception as x:   # noqa: BLE001
+            res["vigencia_error"] = str(x)[:300]
     if res.get("outcome") == "done" and ultima:
         # una puerta solo existe si aprobarla ejecuta algo; si no, es un informe: se guarda y sale en el parte
         decide = bool(enc.get("puerta")) and str((enc.get("puerta") or {}).get("al_aprobar", "nada")) != "nada"

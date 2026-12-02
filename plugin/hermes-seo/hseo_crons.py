@@ -9,6 +9,8 @@ Por defecto (en la zona horaria de la web), solo las que su configuración permi
   revision-mensual    día 1, 08:30
   autoridad           día 2, 10:00           dónde estar para ganar autoridad (abre una puerta con ≤4 gestiones)
   visibilidad-ia      día 1, 09:00           (mensual; tiene coste de APIs: desactivada salvo que la web la active)
+  vigencia            (solo si la web la activa, p. ej. «0 7 * * *»)   una pieza al día contra fuentes de hoy; correo a
+                                             la autora solo si hay que actualizar (hseo_vigencia.py)
 
 cliente.json → crons: {"radar": "0 9 * * 3", "visibilidad-ia": "0 9 1 * *", "metricas-semanales": null}
   (un horario cron la activa o la cambia; null la desactiva)
@@ -42,6 +44,7 @@ PL = _cargar("hseo_pipelines")
 DEFECTO = {"datos": "0 6 * * *", "vigilancia": "*/5 * * * *", "parte": "30 10 * * 1", "radar": "30 7 * * 1", "metricas-semanales": "0 8 * * 1",
            "revision-mensual": "30 8 1 * *", "autoridad": "0 10 2 * *", "aterrizaje": "0 10 * * *"}
 SOLO_SI_SE_ACTIVA = {"visibilidad-ia": "0 9 1 * *"}   # mensual (cada quince días es ruido); coste externo: la activa la persona
+# vigencia: una pieza al día contra fuentes de hoy; solo con crons.vigencia (y la config «vigencia» de la web)
 
 
 def _valido(horario) -> bool:
@@ -73,6 +76,9 @@ def plan(slug: str) -> list:
             at = _cargar("hseo_aterrizaje").estado(slug)
             if at and not at.get("completo"):
                 out.append({"nombre": "aterrizaje", "horario": horario, "orden": ["aterrizaje", "recordar", slug]})
+            continue
+        if nombre == "vigencia":   # no es «lanzar»: el código elige la pieza del día y lanza su revisión
+            out.append({"nombre": "vigencia", "horario": horario, "orden": ["vigencia", "dia", slug]})
             continue
         if nombre in ("parte", "vigilancia"):
             # el cron es el único que genera y envía; sin la opción, la orden solo consulta

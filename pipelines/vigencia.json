@@ -1,0 +1,20 @@
+{
+  "id": "vigencia",
+  "nombre": "Vigencia de una pieza",
+  "descripcion": "Contrasta una pieza (publicada o borrador) con fuentes de hoy; si hay algo que actualizar, manda las recomendaciones por correo a su autora. No toca el texto ni abre puerta.",
+  "requiere": ["publicacion:mcp"],
+  "parametros": {"url": "la dirección de la pieza (publicada o borrador)"},
+  "etapas": [
+    {
+      "id": "vigencia",
+      "titulo": "Vigencia de {url}",
+      "perfil": "seo-investigador",
+      "skill": "vigencia",
+      "ejecutor": "hermes",
+      "max_runtime": "45m",
+      "prepara": ["vigencia"],
+      "salida": "vigencia.md"
+    }
+  ],
+  "al_terminar": "vigencia"
+}

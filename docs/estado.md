@@ -236,3 +236,14 @@ y CTR. La API no lo expone: `searchanalytics.query` no tiene `type` para IA y `s
   pide la exportación en «Falta:». La coordinadora importa el .zip que le llegue por Telegram (carta).
 - Pendiente: la «cuota de impresiones» por grupos de consultas (Insights) aún no sale en nuestras propiedades; cuando
   salga, ver si la exportación la incluye.
+
+## 02-12: vigencia del contenido (`hseo vigencia`, pipeline y skill `vigencia`)
+
+Petición de Andrés para isabellobato.es: revisar cada día una pieza (publicada o borrador) contra fuentes de hoy, sobre
+todo medicamentos y desabastecimiento; las recomendaciones van **solo por correo** a la autora y decide ella (sin puerta,
+el texto no se toca). Código sin modelo: inventario por el MCP (`content_list` de las colecciones de
+`capacidades.publicacion.seo`), foto diaria de problemas de suministro de la AEMPS (CIMA `psuministro?practiv1=`) para
+`vigencia.farmacos`, elección de la pieza del día (desabastecimiento: semanal o al día siguiente de un cambio en la
+AEMPS; luego nunca revisadas, publicadas antes; luego la más antigua) y correo con `encolar(..., para=vigencia.correo)`
+solo si `vigencia.json` trae `recomendaciones > 0`. Se activa con `crons.vigencia` (cron `vigencia dia`). La etapa
+(`seo-investigador`) recibe `datos-vigencia.json` (`prepara: ["vigencia"]`); el gancho es `"al_terminar": "vigencia"`.

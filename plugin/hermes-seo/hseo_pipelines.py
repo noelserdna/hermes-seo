@@ -170,7 +170,7 @@ def cargar(pid: str, slug: str | None = None) -> dict:
 
 # Datos que el CÓDIGO deja en la carpeta del encargo antes de una etapa («prepara»: [...]): las cifras no las calcula
 # el modelo. Cada una escribe datos-<nombre>.json (ver hseo_etapa.preparar).
-PREPARA = ("resumen", "citas")
+PREPARA = ("resumen", "citas", "vigencia")
 
 def validar(p: dict) -> list:
     e = list(p.get("_herencia") or [])

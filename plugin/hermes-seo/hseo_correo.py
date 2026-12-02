@@ -178,11 +178,14 @@ def _confirmacion_reciente(slug: str, correo: str, horas: int = 24) -> bool:
 
 
 # ── salida ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-def encolar(slug: str, asunto: str, texto: str, html_: str = "", en_respuesta_a: str = "", tipo: str = "aviso") -> Path | None:
+def encolar(slug: str, asunto: str, texto: str, html_: str = "", en_respuesta_a: str = "", tipo: str = "aviso",
+            para: str = "") -> Path | None:
+    """`para`: otro destinatario para un informe (p. ej. la autora de los textos); las decisiones van siempre al contacto."""
     c = contacto(slug)
-    if not c["correo"]:
+    to = para.strip().lower() or c["correo"]
+    if not to:
         return None
-    m = {"web": slug, "tipo": tipo, "to": c["correo"], "subject": asunto[:300], "text": texto, "html": html_,
+    m = {"web": slug, "tipo": tipo, "to": to, "subject": asunto[:300], "text": texto, "html": html_,
          "in_reply_to": en_respuesta_a, "creado": B.ahora()}
     f = _dir() / "salida" / f"{int(time.time() * 1000)}-{secrets.token_hex(3)}.json"
     B.escribir(f, m)
