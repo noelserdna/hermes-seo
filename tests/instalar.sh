@@ -29,6 +29,12 @@ echo "secreto viejo" > "$H/profiles/seo-analista/.env"
 si "reinstalar no recrea perfiles ni pisa sus claves" "bash $ROOT/instalar.sh && [ \$(grep -c '^profile create' $FALSO_LLAMADAS) = 6 ] && grep -q 'secreto viejo' $H/profiles/seo-analista/.env"
 si "con --coordinadora: carta y prohibiciones duras, sin guardia" "bash $ROOT/instalar.sh --coordinadora && grep -q 'Eres mi asistente' $H/SOUL.md && grep -q 'hermes-seo:inicio' $H/SOUL.md && grep -q 'config set approvals.deny .*hseo_puertas.py' $FALSO_LLAMADAS && [ ! -f $H/shell-hooks-allowlist.json ]"
 si "con --coordinadora-estricta: además el guardia" "bash $ROOT/instalar.sh --coordinadora-estricta && grep -q 'guardia.py cartera' $H/shell-hooks-allowlist.json"
+mkdir -p $H/hermes-seo/clientes/web/encargos/e1/.estado/lock; echo $$ > $H/hermes-seo/clientes/web/encargos/e1/.estado/lock/pid
+bash $ROOT/instalar.sh >/dev/null 2>&1; [ $? = 3 ] && ok "con una etapa viva no instala (código 3)" || bad "instaló con una etapa viva"
+si "con --forzar instala aunque haya una etapa viva" "bash $ROOT/instalar.sh --forzar"
+echo 999999 > $H/hermes-seo/clientes/web/encargos/e1/.estado/lock/pid
+si "un pid muerto en el cerrojo no frena la instalación" "bash $ROOT/instalar.sh"
+rm -rf $H/hermes-seo/clientes/web
 si "la carta no se duplica al reinstalar" "bash $ROOT/instalar.sh --coordinadora && [ \$(grep -c 'hermes-seo:inicio' $H/SOUL.md) = 1 ]"
 
 # ── encargado ──

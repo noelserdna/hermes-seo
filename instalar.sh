@@ -18,9 +18,22 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 HH="$HOME/.hermes"; HSEO="${HERMES_SEO_HOME:-$HH/hermes-seo}"
 HERMES="${HERMES_BIN:-hermes}"
-COORD=false; ESTRICTA=false; SECO=false
+COORD=false; ESTRICTA=false; SECO=false; FORZAR=false
 for a in "$@"; do case $a in --coordinadora) COORD=true ;; --coordinadora-estricta) COORD=true; ESTRICTA=true ;;
-  --seco) SECO=true ;; *) sed -n '2,18p' "$0"; exit 2 ;; esac; done
+  --seco) SECO=true ;; --forzar) FORZAR=true ;; *) sed -n '2,18p' "$0"; exit 2 ;; esac; done
+
+# Con una etapa viva no se instala: se reescriben el plugin y la configuración de los perfiles, y la etapa en marcha
+# se queda sin resultado (pasó el 03-12-2026 con una redacción). Cada etapa deja su pid en <encargo>/.estado/lock/pid.
+if ! $SECO && ! $FORZAR; then
+  vivas=()
+  for p in "$HSEO"/clientes/*/encargos/*/.estado/lock/pid; do
+    [ -f "$p" ] && kill -0 "$(cat "$p" 2>/dev/null)" 2>/dev/null && vivas+=("$(basename "$(dirname "$(dirname "$(dirname "$p")")")")")
+  done
+  if [ ${#vivas[@]} -gt 0 ]; then
+    echo "Hay etapas en marcha (${vivas[*]}): espera a que terminen o usa --forzar (la etapa en marcha se perderá)." >&2
+    exit 3
+  fi
+fi
 
 falta=()
 for c in jq rsync git python3; do command -v "$c" >/dev/null || falta+=("$c"); done

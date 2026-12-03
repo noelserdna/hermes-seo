@@ -278,3 +278,7 @@ solo si `vigencia.json` trae `recomendaciones > 0`. Se activa con `crons.vigenci
   (solo mira los cambios de la verificación) y se abrió la puerta sin avisos graves, con `publicacion.json` en
   `BLOQUEADO` y sin PR. Ahora: un `error` en `publicacion.json` es aviso grave (`preparacion-error`) y la vuelta a
   redactar por bloqueo se da también cuando la comprobación aprueba.
+- **No instalar con etapas en marcha (03-12, tarde).** `instalar.sh` reescribe el plugin y la configuración de los
+  perfiles; hacerlo con una redacción viva la dejó sin resultado (la tarjeta se bloqueó con «el JSON final no trae
+  outcome» y la sesión del redactor siguió sola). Ahora el instalador se niega (código 3) si algún encargo tiene un
+  cerrojo `.estado/lock/pid` vivo; `--forzar` lo salta.
