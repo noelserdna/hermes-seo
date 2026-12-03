@@ -274,3 +274,7 @@ solo si `vigencia.json` trae `recomendaciones > 0`. Se activa con `crons.vigenci
   «preparar», que se bloquearía igual: vuelve a la etapa `puerta.rehacer` (redactar), una vez (`vueltas_bloqueo`),
   con lo que dejó dicho la preparación y la orden de aplicar `verificacion.md` y `lectura.md`. Caso real: el
   artículo de OAuth de DesarrolloMCP, con 5 cambios de verificación y los de lectura sin aplicar.
+- **Puerta de publicar sin nada que publicar (03-12, tarde).** En ese mismo artículo la segunda comprobación aprobó
+  (solo mira los cambios de la verificación) y se abrió la puerta sin avisos graves, con `publicacion.json` en
+  `BLOQUEADO` y sin PR. Ahora: un `error` en `publicacion.json` es aviso grave (`preparacion-error`) y la vuelta a
+  redactar por bloqueo se da también cuando la comprobación aprueba.

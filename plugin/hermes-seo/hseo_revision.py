@@ -58,6 +58,8 @@ def _publicar(slug: str, d: Path, avisos: list) -> None:
     if conf.get("adaptador") == "repo-pr" and conf.get("desplegar") and not (pub.get("pr") or pub.get("pr_url")) \
             and pub.get("contenido") is None:
         _aviso(avisos, True, "sin-pr", "La web publica por PR y la publicación no trae ni el PR ni el contenido")
+    if str(pub.get("error") or "").strip():   # la preparación no terminó: no hay nada listo que publicar
+        _aviso(avisos, True, "preparacion-error", "La preparación no se completó: " + str(pub["error"]).strip()[:220])
     comp = _veredicto(d / "comprobacion.md") if (d / "comprobacion.md").exists() else ""
     if comp == "CAMBIOS":
         _aviso(avisos, True, "comprobacion-cambios", "Faltan por aplicar cambios obligatorios de la verificación (ver la comprobación final)")

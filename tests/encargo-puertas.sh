@@ -202,13 +202,13 @@ RB=$($EN lanzar web articulo --param tema='Bloqueada' --excepcion); EB=$(echo "$
 for e in investigar redactar verificar revisar-lectura preparar; do bash "$ROOT/etapa.sh" web "$EB" "$e" >/dev/null; done
 jq '.vueltas_comprobar = 1' $DB/encargo.json > $DB/e.tmp && mv $DB/e.tmp $DB/encargo.json
 echo '{"error": "BLOQUEADO (sin PR): lectura pide volver a redactar"}' > $DB/publicacion.json
-OUTB=$(FALSO_MODO=cambios bash "$ROOT/etapa.sh" web "$EB" comprobar | tail -1)
+OUTB=$(bash "$ROOT/etapa.sh" web "$EB" comprobar | tail -1)   # la comprobación aprueba (solo mira la verificación)
 si "preparación bloqueada: vuelve a redactar aunque la vuelta a preparar ya se gastó, con lo que dejó dicho" "echo '$OUTB' | jq -e '.outcome == \"failed\" and .vuelta == \"redactar\"' && jq -e '.vueltas_bloqueo == 1 and .vueltas_comprobar == 1 and .vuelta_pendiente.desde == \"redactar\" and (.vuelta_pendiente.texto | test(\"lectura pide volver a redactar\")) and (.vuelta_pendiente.texto | test(\"lectura.md\"))' $DB/encargo.json"
 python3 $P/hseo_cli.py vueltas >/dev/null
 for e in redactar verificar revisar-lectura preparar; do bash "$ROOT/etapa.sh" web "$EB" "$e" >/dev/null; done
 echo '{"error": "BLOQUEADO otra vez"}' > $DB/publicacion.json
-GB=$(FALSO_MODO=cambios bash "$ROOT/etapa.sh" web "$EB" comprobar | tail -1 | jq -r '.puerta // empty')
-si "bloqueada por segunda vez: ya no da más vueltas, llega a la puerta con aviso grave" "[ -n '$GB' ] && $PU ver $GB | jq -e '.revision.graves > 0'"
+GB=$(bash "$ROOT/etapa.sh" web "$EB" comprobar | tail -1 | jq -r '.puerta // empty')
+si "bloqueada por segunda vez: ya no da más vueltas, llega a la puerta con aviso grave (preparación sin completar)" "[ -n '$GB' ] && $PU ver $GB | jq -e '.revision.graves > 0 and ([.revision.avisos[].codigo] | index(\"preparacion-error\"))'"
 RA=$($EN lanzar web articulo --param tema='Aplicados' --excepcion); EA=$(echo "$RA" | jq -r .encargo)
 for e in investigar redactar; do bash "$ROOT/etapa.sh" web "$EA" "$e" >/dev/null; done
 FALSO_MODO=cambios bash "$ROOT/etapa.sh" web "$EA" verificar >/dev/null; python3 $P/hseo_cli.py vueltas >/dev/null

@@ -229,18 +229,19 @@ def fin(slug: str, eid: str, etapa: str, res: dict, t0: float) -> dict:
         d = E.carpeta(slug, eid)
         f = d / (s.get("salida") or f"{etapa}.md")
         destino = texto = ""
-        if _cargar("hseo_revision")._veredicto(f) == "CAMBIOS":
-            # Si la preparación se declaró bloqueada (lo pendiente pide volver a escribir: no puede añadir afirmaciones
-            # que nadie ha verificado), repetir «preparar» no arregla nada: vuelve a donde se rehace el texto. Una vez,
-            # con su propio contador, aunque la vuelta a preparar ya se hubiera gastado.
-            bloqueo = _bloqueo(d) if etapa != "verificar" else ""
+        # Si la preparación se declaró bloqueada (lo pendiente pide volver a escribir: no puede añadir afirmaciones
+        # que nadie ha verificado), repetir «preparar» no arregla nada: vuelve a donde se rehace el texto. Una vez,
+        # con su propio contador, aunque la vuelta a preparar ya se hubiera gastado y aunque la comprobación apruebe
+        # (solo mira los cambios de la verificación: sin esto se abría una puerta de publicar sin nada que publicar).
+        bloqueo = _bloqueo(d) if etapa != "verificar" else ""
+        if _cargar("hseo_revision")._veredicto(f) == "CAMBIOS" or bloqueo:
             rehacer = (pipeline.get("puerta") or {}).get("rehacer") or ""
             if bloqueo and rehacer and rehacer != s["si_cambios"] and not int(enc.get("vueltas_bloqueo") or 0):
                 destino, clave_vueltas = rehacer, "vueltas_bloqueo"
                 texto = ("La preparación no pudo llevar el texto a la web y pide rehacerlo. Aplica los cambios obligatorios "
                          "de verificacion.md y todos los de lectura.md; lo nuevo que escribas volverá a verificarse.\n\n"
                          f"Lo que dejó dicho la preparación: {bloqueo[:1500]}\n\n" + f.read_text(errors="replace")[:2200])
-            elif int(enc.get(clave_vueltas) or 0) == 0:
+            elif not bloqueo and int(enc.get(clave_vueltas) or 0) == 0:
                 destino, texto = s["si_cambios"], f.read_text(errors="replace")[:4000]
         if destino:
             # una sola vuelta automática: el texto vuelve a la etapa indicada con los cambios pedidos, sin pasar por
