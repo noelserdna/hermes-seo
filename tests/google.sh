@@ -24,6 +24,26 @@ si "la anunciada no se solapa" "$G solapes 2026-11-25 2026-11-30 | jq -e '.solap
 touch -t 202001010000 "$HERMES_SEO_HOME/google/actualizaciones.json"
 HSEO_URL_GOOGLE_ESTADO="$T/no-existe.json" $G actualizar >/dev/null 2>&1
 si "si la red falla, se queda la copia anterior" "$G ver | jq -e 'length==3'"
+# registro de cambios de la documentación de Google (para el repaso de novedades, sin modelo)
+export HSEO_URL_GOOGLE_DOCS="$ROOT/tests/dobles/google-docs.html"
+DOCS=$(python3 - "$ROOT/plugin/hermes-seo" <<'PY'
+import importlib.util, json, sys
+from datetime import date
+from pathlib import Path
+P = Path(sys.argv[1]); sys.path.insert(0, str(P))
+s = importlib.util.spec_from_file_location("hseo_google", P / "hseo_google.py"); G = importlib.util.module_from_spec(s); sys.modules["hseo_google"] = G; s.loader.exec_module(G)
+print(json.dumps({"fallo": G.docs_actualizar(True), "cambios": G.docs_recientes(45, date(2026, 12, 3))}))
+PY
+)
+echo "$DOCS" | jq -e '.fallo=="" and (.cambios|length)==3 and .cambios[0].fecha=="2026-12-02" and .cambios[2].fecha=="2026-11-24"' >/dev/null \
+  && ok "documentación: entradas con su fecha, las más nuevas primero y solo las de la ventana" || bad "documentación ($DOCS)"
+echo "$DOCS" | jq -e '.cambios[0] | .titulo=="Consolidated the AI features documentation" and (.que|startswith("Removed the AI features page")) and (.por_que|test("outdated & duplicated")) and .enlaces==["https://developers.google.com/search/docs/fundamentals/ai-optimization-guide"] and (.url|endswith("#consolidated-ai"))' >/dev/null \
+  && ok "documentación: título, qué, por qué, enlaces absolutos y ancla" || bad "documentación campos ($(echo "$DOCS" | jq -c '.cambios[0]'))"
+touch -t 202001010000 "$HERMES_SEO_HOME/google/documentacion.json"
+HSEO_URL_GOOGLE_DOCS="$ROOT/tests/dobles/google-incidentes.json" $G docs > "$T/docs-fallo.json" 2>/dev/null
+si "documentación: si la página no trae entradas, avisa y se queda la copia" "jq -e '.fallo|test(\"formato\")' $T/docs-fallo.json && jq -e '.cambios|length==4' $HERMES_SEO_HOME/google/documentacion.json"
+python3 "$ROOT/plugin/hermes-seo/hseo_novedades.py" recoger >/dev/null 2>&1
+si "novedades: recoger trae google_docs" "jq -e '.google_docs|type==\"array\"' $HERMES_SEO_HOME/novedades/*.json"
 # comparar un cambio cuya ventana cruza la actualización de noviembre
 $H alta web web.com >/dev/null
 python3 - "$HERMES_SEO_HOME/clientes/web" <<'PY'

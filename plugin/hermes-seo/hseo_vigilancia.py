@@ -13,6 +13,7 @@ Lo que es del servidor (disco, copia, servicios) no es de una web: lo vigila el 
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import subprocess
 import sys
@@ -73,11 +74,36 @@ def _caida_clics(slug: str) -> str:
     return ""
 
 
+def _tablero(slug: str) -> dict:
+    """id de tarjeta → estado, de una sola llamada al tablero. {} si el tablero no responde: sin datos no se inventa."""
+    try:
+        lista = json.loads(E.kanban(slug, "list", "--json"))
+    except Exception:   # noqa: BLE001
+        return {}
+    return {t.get("id"): t.get("status") for t in lista if isinstance(t, dict)} if isinstance(lista, list) else {}
+
+
+def _cortada(slug: str, enc: dict, tablero: dict) -> str:
+    """La etapa de un encargo en curso cuya tarjeta se rindió sin dejar resultado: el proceso murió antes de que
+    etapa.sh apuntara nada (un reinicio del gateway, una caída). El encargo sigue «en curso» y nadie lo retoma; sin
+    esto solo salía como «no avanza desde hace 12 h», sin arreglo. Un bloqueo puesto a propósito no trae «gave_up»."""
+    for etapa, tid in (enc.get("tarjetas") or {}).items():
+        if tablero.get(tid) != "blocked":
+            continue
+        try:
+            sucesos = [s.get("kind") for s in json.loads(E.kanban(slug, "show", tid, "--json")).get("events") or []]
+        except Exception:   # noqa: BLE001
+            return ""
+        return etapa if "gave_up" in sucesos else ""
+    return ""
+
+
 def detectar(slug: str, ahora: float | None = None) -> list:
     ahora = ahora or time.time()
     d = C.carpeta(slug)
     out = []
     etapas = ES._jsonl(d / "etapas.jsonl")
+    tablero = None
     for e in E.listar(slug, abiertos=True):
         if e.get("estado") == "parado":
             fallo = next((r for r in reversed(etapas) if r.get("encargo") == e["id"] and r.get("resultado") not in ("done", "cambios")), {})
@@ -85,6 +111,14 @@ def detectar(slug: str, ahora: float | None = None) -> list:
                         "datos": {"encargo": e["id"], "etapa": fallo.get("etapa")},
                         "texto": f"«{e.get('nombre')}» está parado en {fallo.get('etapa', '?')}: {str(fallo.get('motivo', ''))[:120]}"})
         elif e.get("estado") == "en-curso":
+            if tablero is None:
+                tablero = _tablero(slug)
+            cortada = _cortada(slug, e, tablero)
+            if cortada:
+                out.append({"clase": "parada", "recurso": e["id"], "arreglo": "reintentar",
+                            "datos": {"encargo": e["id"], "etapa": cortada},
+                            "texto": f"«{e.get('nombre')}» se cortó en {cortada}: la tarea se interrumpió sin terminar"})
+                continue
             ultimo = max([ES._ts(r["ts"]) for r in etapas if r.get("encargo") == e["id"]] + [ES._ts(e.get("creado"))])
             if ahora - ultimo > 12 * 3600:
                 out.append({"clase": "sin-avanzar", "recurso": e["id"], "arreglo": None,

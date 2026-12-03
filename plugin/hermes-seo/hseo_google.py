@@ -8,6 +8,11 @@ llama a actualizar(), que solo descarga si la copia tiene más de 20 h; si la re
   hseo_google.py actualizar [--forzar]          descarga y guarda el calendario
   hseo_google.py ver                            el calendario guardado
   hseo_google.py solapes AAAA-MM-DD AAAA-MM-DD  actualizaciones que se solapan con ese periodo
+  hseo_google.py docs [--dias N] [--forzar]     cambios recientes de la documentación de Google Search
+
+El registro de cambios de la documentación (https://developers.google.com/search/updates) es la fuente de «qué ha
+cambiado Google este mes» para el repaso de novedades: con fecha, qué, por qué y enlace, para que el modelo no cite de
+memoria cambios que no están ahí. Se lee la página y no su RSS, que va con días de retraso.
 
 Estados: «terminada» (con fin), «en curso» (empezó y no ha terminado) y «anunciada» (Google la preanuncia: su
 «begin» es la fecha del anuncio, no del despliegue, y no cuenta como solape hasta que empiece de verdad).
@@ -16,16 +21,21 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import html
 import os
+import re
 import sys
 import time
 import urllib.request
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 URL = "https://status.search.google.com/incidents.json"
 FRESCO_S = 20 * 3600
+URL_DOCS = "https://developers.google.com/search/updates"
+MESES = {m: i + 1 for i, m in enumerate(["January", "February", "March", "April", "May", "June", "July", "August",
+                                         "September", "October", "November", "December"])}
 
 
 def _cargar(nombre: str):
@@ -87,6 +97,67 @@ def actualizar(forzar: bool = False) -> str:
     return ""
 
 
+def fichero_docs() -> Path:
+    return B.home() / "google" / "documentacion.json"
+
+
+def _texto(h: str) -> str:
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", h))).strip()
+
+
+def _de_pagina(h: str) -> list:
+    """Las entradas del registro: <h2>Mes Año</h2> → <dt>Mes día</dt><dd> → <h3>título</h3> + «What» y «Why»."""
+    out = []
+    for m in re.finditer(r"<h2[^>]*>\s*([A-Z][a-z]+)\s+(\d{4})\s*</h2>(.*?)(?=<h2[\s>]|\Z)", h, re.S):
+        mes = MESES.get(m.group(1))
+        if not mes:
+            continue
+        for d in re.finditer(r"<dt[^>]*>\s*[A-Z][a-z]+\s+(\d{1,2})\s*</dt>\s*<dd[^>]*>(.*?)</dd>", m.group(3), re.S):
+            fecha = f"{int(m.group(2)):04d}-{mes:02d}-{int(d.group(1)):02d}"
+            for e in re.finditer(r"<h3([^>]*)>(.*?)</h3>(.*?)(?=<h3[\s>]|\Z)", d.group(2), re.S):
+                cuerpo = _texto(e.group(3))
+                que = re.search(r"What\s*:\s*(.*?)(?=\s*Why\s*:|$)", cuerpo, re.S)
+                por = re.search(r"Why\s*:\s*(.*)$", cuerpo, re.S)
+                ancla = re.search(r'\bid="([^"]+)"', e.group(1))
+                enlaces = []
+                for u in re.findall(r'href="([^"#]+)', e.group(3)):
+                    u = "https://developers.google.com" + u if u.startswith("/") else u
+                    if u not in enlaces:
+                        enlaces.append(u)
+                out.append({"fecha": fecha, "titulo": _texto(e.group(2)), "que": (que.group(1) if que else cuerpo)[:700],
+                            "por_que": (por.group(1) if por else "")[:400], "enlaces": enlaces[:4],
+                            "url": URL_DOCS + (f"#{ancla.group(1)}" if ancla else "")})
+    return sorted(out, key=lambda x: x["fecha"], reverse=True)
+
+
+def docs_actualizar(forzar: bool = False) -> str:
+    """Como actualizar(): "" si todo bien o no hacía falta; el motivo si falla (y se queda la copia anterior)."""
+    f = fichero_docs()
+    if not forzar and f.exists() and time.time() - f.stat().st_mtime < FRESCO_S:
+        return ""
+    url = os.environ.get("HSEO_URL_GOOGLE_DOCS") or URL_DOCS
+    if os.environ.get("HSEO_SIN_RED") and not url.startswith("/"):
+        return ""
+    try:
+        if url.startswith("/"):
+            pagina = Path(url).read_text()
+        else:
+            req = urllib.request.Request(url, headers={"User-Agent": "hermes-seo/0.1 (+https://github.com/noelserdna/hermes-seo)"})
+            pagina = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "replace")
+        lista = _de_pagina(pagina)
+        if not lista:
+            return "registro de cambios de la documentación de Google: la página no trae entradas (¿cambió su formato?)"
+    except Exception as e:   # noqa: BLE001
+        return f"registro de cambios de la documentación de Google: {str(e)[:150]}"
+    B.escribir(f, {"ts": B.ahora(), "fuente": URL_DOCS, "cambios": lista[:200]})
+    return ""
+
+
+def docs_recientes(dias: int = 45, hoy: date | None = None) -> list:
+    desde = ((hoy or datetime.now(timezone.utc).date()) - timedelta(days=dias)).isoformat()
+    return [c for c in (B.leer(fichero_docs()) or {}).get("cambios") or [] if c.get("fecha", "") >= desde]
+
+
 def calendario() -> list:
     return (B.leer(fichero()) or {}).get("actualizaciones") or []
 
@@ -129,6 +200,11 @@ def wiki_texto(n: int = 12) -> str:
 
 def main(argv=None) -> int:
     a = list(sys.argv[1:] if argv is None else argv)
+    if a[:1] == ["docs"]:
+        m = docs_actualizar("--forzar" in a)
+        dias = int(a[a.index("--dias") + 1]) if "--dias" in a else 45
+        print(json.dumps({"fallo": m, "cambios": docs_recientes(dias)}, ensure_ascii=False, indent=1))
+        return 1 if m else 0
     if a[:1] == ["actualizar"]:
         m = actualizar("--forzar" in a)
         print(m or f"{len(calendario())} actualizaciones en {fichero()}")

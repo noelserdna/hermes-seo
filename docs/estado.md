@@ -247,3 +247,25 @@ el texto no se toca). Código sin modelo: inventario por el MCP (`content_list` 
 AEMPS; luego nunca revisadas, publicadas antes; luego la más antigua) y correo con `encolar(..., para=vigencia.correo)`
 solo si `vigencia.json` trae `recomendaciones > 0`. Se activa con `crons.vigencia` (cron `vigencia dia`). La etapa
 (`seo-investigador`) recibe `datos-vigencia.json` (`prepara: ["vigencia"]`); el gancho es `"al_terminar": "vigencia"`.
+
+## 03-12: etapas cortadas, registro de cambios de Google y controles de IA en la auditoría
+
+- **Etapa cortada.** Si el proceso de una etapa muere antes de que `etapa.sh` apunte nada (un reinicio del gateway,
+  una caída), la tarjeta se rinde (`gave_up`) y el encargo se quedaba «en curso» sin que nadie lo retomara: solo
+  salía a las 12 h como «no avanza», sin arreglo. Pasó el 02-12 con dos artículos, al reiniciar el gateway para
+  instalar el plugin. Ahora la vigilancia mira el tablero (una llamada por web y ciclo, solo si hay encargos en
+  curso): tarjeta `blocked` con `gave_up` → incidencia «parada» con arreglo `reintentar`, en el ciclo siguiente.
+  Un bloqueo puesto a propósito (sin `gave_up`) no se toca. Sigue valiendo «una vez por etapa».
+- **Registro de cambios de la documentación de Google** (`hseo_google.py docs`, `google/documentacion.json`): se lee
+  la página https://developers.google.com/search/updates (su RSS va con días de retraso) y `hseo novedad recoger`
+  lo entrega en `google_docs` (45 días: fecha, título, qué, por qué, enlaces). El repaso mensual del 03-12 citó un
+  cambio de Google «del 7 de noviembre» que no existe: la búsqueda web del perfil fallaba y el modelo rellenó de
+  memoria. El aviso del cron ahora dice: de Google, solo lo que venga en `google_docs`; si algo falla, se dice.
+- **Auditoría** (`auditoria-web`): avisa de `nosnippet` / `max-snippet:0` en una URL del sitemap y de los bots de
+  buscadores o de IA con toda la web cerrada en `robots.txt` (Googlebot, Google-Extended, Bingbot, OAI-SearchBot,
+  ChatGPT-User, GPTBot, Claude-SearchBot, Claude-User, ClaudeBot, PerplexityBot). Sale de la página nueva de Google
+  sobre los controles de su IA. El control «IA generativa de la Búsqueda» de Search Console no tiene API: la
+  revisión mensual lo deja en «Lo que no sabemos» hasta que la persona lo confirme.
+- **Pendiente:** los perfiles no tienen `web.backend`; Hermes cae en `openai-native`, que solo funciona con el
+  proveedor `openai-codex`, y `web_extract` no existe. Las etapas de investigación usan el MCP `exa`, así que solo
+  afecta a los crons con modelo del perfil principal.

@@ -81,7 +81,7 @@ class Falso(BaseHTTPRequestHandler):
             res = [{"url": "https://otra.com/1", "title": "otra"}, {"url": "https://www.prueba-web.com/a/", "title": "nuestra"}]
             return self.enviar(200, {"web": {"results": res}})
         rutas = {
-            "/robots.txt": ("text/plain", f"User-agent: *\nSitemap: {b}/sitemap-index.xml\n"),
+            "/robots.txt": ("text/plain", f"User-agent: *\nDisallow: /privado/\n\nUser-agent: GPTBot\nUser-agent: Google-Extended\nDisallow: /\n\nSitemap: {b}/sitemap-index.xml\n"),
             "/sitemap-index.xml": ("application/xml", f"<sitemapindex><sitemap><loc>{b}/sitemap-0.xml</loc></sitemap></sitemapindex>"),
             "/sitemap-0.xml": ("application/xml", f"<urlset><url><loc>{b}/</loc></url><url><loc>{b}/a/</loc></url>"
                                                   f"<url><loc>{b}/b/</loc></url></urlset>"),
@@ -95,7 +95,7 @@ class Falso(BaseHTTPRequestHandler):
             "/index.md": ("text/markdown", "# Portada\n"),
         }
         cabeceras = {"/": {"Link": '</index.md>; rel="alternate"; type="text/markdown", </llms.txt>; rel="describedby"'},
-                     "/b/": {"X-Robots-Tag": "noindex"}}
+                     "/b/": {"X-Robots-Tag": "noindex, max-snippet:0"}}
         if u.path in rutas:
             tipo, cuerpo = rutas[u.path]
             return self.enviar(200, cuerpo, tipo or "text/html; charset=utf-8", cab=cabeceras.get(u.path))
@@ -305,7 +305,9 @@ HSEO_GSC_MCP="$B/mcp" corre GSC --cliente prueba --desde 2026-01-05
 corre "$HT/auditoria-web" --cliente prueba --sitio "$B"
 if [ $rc -eq 0 ] && echo "$out" | grep -q '3 URL en el sitemap' && echo "$out" | grep -q "$B/roto → 404"; then ok "auditoria-web lee el sitemap de robots.txt y encuentra el enlace roto"; else bad "auditoria-web ($rc: $out)"; fi
 echo "$out" | grep -q 'privado' && bad "auditoria-web respeta auditoria.rutas_privadas" || ok "auditoria-web respeta auditoria.rutas_privadas"
-echo "$out" | grep -q "X-Robots-Tag noindex/none" && echo "$out" | grep -q -- "- $B/b/ · noindex" && ok "auditoria-web: X-Robots-Tag noindex en una URL del sitemap" || bad "auditoria-web X-Robots-Tag ($out)"
+echo "$out" | grep -q "X-Robots-Tag noindex/none" && echo "$out" | grep -q -- "- $B/b/ · noindex, max-snippet:0" && ok "auditoria-web: X-Robots-Tag noindex en una URL del sitemap" || bad "auditoria-web X-Robots-Tag ($out)"
+echo "$out" | sed -n '/robots.txt cierra toda la web/,/^$/p' | grep -q -- "- Google-Extended" && echo "$out" | sed -n '/robots.txt cierra toda la web/,/^$/p' | grep -q -- "- GPTBot" && ! echo "$out" | grep -q -- "- Googlebot" && ok "auditoria-web: bots de IA con toda la web cerrada en robots.txt (y no los que solo tienen una ruta cerrada)" || bad "auditoria-web bots cerrados ($out)"
+echo "$out" | sed -n '/nosnippet o max-snippet:0/,/^$/p' | grep -q -- "- $B/b/" && ! echo "$out" | sed -n '/nosnippet o max-snippet:0/,/^$/p' | grep -q -- "- $B/a/" && ok "auditoria-web: max-snippet:0 en una URL del sitemap" || bad "auditoria-web max-snippet ($out)"
 echo "$out" | grep -q "Texto principal fuera del HTML inicial" && echo "$out" | grep -q -- "- $B/b/ · [0-9]$" && ! echo "$out" | grep -q -- "- $B/a/ · " && ok "auditoria-web: texto fuera del HTML inicial (no cuenta el de <script>)" || bad "auditoria-web texto en el HTML ($out)"
 echo "$out" | grep -q "$B/a/ → $B/a.md → 404" && ok "auditoria-web: llms.txt v2, versión Markdown enlazada que no responde 200" || bad "auditoria-web Markdown roto ($out)"
 echo "$out" | sed -n '/Sin versión Markdown enlazada/,/^$/p' | grep -q -- "- $B/b/" && ! echo "$out" | sed -n '/Sin versión Markdown enlazada/,/^$/p' | grep -q -- "- $B/$" && ok "auditoria-web: llms.txt v2 por cabecera Link (portada) y por <link> (A); B sin ellos" || bad "auditoria-web rel alternate ($out)"

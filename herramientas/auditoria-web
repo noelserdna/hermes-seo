@@ -9,6 +9,8 @@ meta descripción, número de H1, imágenes sin alt, enlaces internos rotos y p�
 pero sin ningún enlace interno que apunte a ellas).
 Para agentes de IA (sin ejecutar JavaScript, como la mayoría de ellos):
 - X-Robots-Tag con noindex/none en una URL del sitemap (la cabecera manda igual que la meta robots).
+- nosnippet o max-snippet:0 en una URL del sitemap, y bots de buscadores o de IA con toda la web cerrada en robots.txt
+  (controles de Google para sus respuestas de IA: https://developers.google.com/search/docs/fundamentals/gen-ai-controls).
 - Texto principal en el HTML servido: una página con menos de 80 palabras visibles en el HTML inicial depende de
   JavaScript para mostrar su contenido, y los rastreadores de IA no lo ejecutan.
 - llms.txt v2 (https://llmstxt.org/changes): que exista /llms.txt y que cada página enlace su versión Markdown
@@ -121,6 +123,49 @@ def enlaces_cabecera(link: str) -> tuple:
 MIN_PALABRAS = 80
 
 
+# Bots de buscadores y de IA: si robots.txt les cierra toda la web, ese buscador o esa IA no puede leerla ni enlazarla.
+# Los de entrenamiento (GPTBot, ClaudeBot, Google-Extended) pueden estar cerrados a propósito: se avisa para comprobarlo.
+BOTS_IA = {
+    "Googlebot": "Google: buscador y sus respuestas de IA",
+    "Google-Extended": "Gemini fuera del buscador: entrenar y consultar la web",
+    "Bingbot": "Bing y Copilot",
+    "OAI-SearchBot": "la búsqueda de ChatGPT",
+    "ChatGPT-User": "ChatGPT cuando una persona le pide abrir la página",
+    "GPTBot": "entrenamiento de OpenAI",
+    "Claude-SearchBot": "la búsqueda de Claude",
+    "Claude-User": "Claude cuando una persona le pide abrir la página",
+    "ClaudeBot": "entrenamiento de Anthropic",
+    "PerplexityBot": "Perplexity",
+}
+
+
+def bots_cerrados(robots: str) -> list:
+    """Los bots de BOTS_IA a los que robots.txt cierra toda la web (Disallow: / en su grupo o, si no tienen, en «*»)."""
+    grupos, agentes, reglas, en_reglas = {}, [], [], False
+    for linea in (robots or "").splitlines():
+        linea = linea.split("#", 1)[0].strip()
+        if ":" not in linea:
+            continue
+        clave, valor = (x.strip() for x in linea.split(":", 1))
+        clave = clave.lower()
+        if clave == "user-agent":
+            if en_reglas:
+                agentes, reglas, en_reglas = [], [], False
+            agentes.append(valor.lower())
+            for ag in agentes:
+                grupos[ag] = reglas
+        elif clave in ("allow", "disallow") and agentes:
+            en_reglas = True
+            reglas.append((clave, valor))
+    out = []
+    for bot, que in BOTS_IA.items():
+        propio = bot.lower() in grupos
+        r = grupos.get(bot.lower(), grupos.get("*", []))
+        if ("disallow", "/") in r and ("allow", "/") not in r:
+            out.append(f"{bot} ({que})" + ("" if propio else " · por la regla general «*»"))
+    return out
+
+
 def sitemaps_por_defecto(sitio):
     _, _, robots = pedir(f"{sitio}/robots.txt")
     desde_robots = re.findall(r"(?im)^\s*sitemap:\s*(\S+)", robots or "")
@@ -216,6 +261,9 @@ def main():
             problemas["Canonical distinta de la URL del sitemap"].append(f"{u} → {pg.canonical}")
         if not pg.canonical:
             problemas["Sin canonical"].append(u)
+        if any("nosnippet" in v or re.search(r"max-snippet\s*:\s*0\b", v)
+               for v in (pg.robots, (cab.get("X-Robots-Tag") or cab.get("x-robots-tag") or "").lower())):
+            problemas["nosnippet o max-snippet:0 en una URL del sitemap (Google no la usa como fuente en sus respuestas de IA)"].append(u)
         if "noindex" in pg.robots or re.search(r"\bnone\b", pg.robots):
             problemas["noindex en una URL del sitemap"].append(u)
         xrt = (cab.get("X-Robots-Tag") or cab.get("x-robots-tag") or "").lower()
@@ -258,6 +306,11 @@ def main():
                 problemas["Enlace interno a una redirección temporal"].append(f"{n} → {st} {cab.get('Location') or cab.get('location') or ''}")
             elif st in (301, 308):
                 problemas["Enlace interno que pasa por una redirección (enlazar al destino)"].append(f"{n} → {cab.get('Location') or cab.get('location') or ''}")
+
+    # robots.txt: bots de buscadores y de IA con toda la web cerrada
+    st_robots, _, robots = pedir(f"{sitio}/robots.txt")
+    for bot in bots_cerrados(robots if st_robots == 200 else ""):
+        problemas["robots.txt cierra toda la web a un bot de buscador o de IA (comprobar que es a propósito)"].append(bot)
 
     # llms.txt v2: el fichero, la versión Markdown de cada página y el llms.txt que la cubre (deben responder 200)
     st_llms, _, _ = pedir(f"{sitio}/llms.txt", cuerpo=False)

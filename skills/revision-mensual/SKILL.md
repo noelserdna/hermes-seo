@@ -25,7 +25,10 @@ Etapa de una pipeline de hermes-seo (perfil habitual: `seo-analista`).
 
 ## Procedimiento
 1. Lee `auditoria.md` (etapa anterior) y compáralo con la del mes pasado (informes del cliente): qué se arregló, qué
-   apareció.
+   apareció. Si la auditoría avisa de `nosnippet`, `max-snippet:0` o de un bot de buscador o de IA con toda la web
+   cerrada en `robots.txt`, dilo en el estado: esas páginas no pueden salir como fuente en las respuestas de IA. Hay
+   un control que la auditoría no ve: el de «IA generativa de la Búsqueda» en los ajustes de Search Console; ponlo en
+   «Lo que no sabemos» hasta que la persona confirme que la web está incluida.
 2. Enlaces entrantes (`enlaces-bing --cliente <nombre corto>`, si hay `bing`) y su evolución.
 3. Indexación: páginas del sitemap no indexadas (MCP `seo`, `inspeccionar_url` sobre una muestra).
 4. Escribe `revision.md`: estado en 10 líneas, **como mucho 3 encargos** priorizados (con la pipeline que los haría

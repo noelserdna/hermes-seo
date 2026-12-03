@@ -2,7 +2,8 @@
 Hermes, MCP, plugins y SEO/GEO filtrado por una sola pregunta: ¿sube los clics o las citas en IA de las webs?
 
   hseo_novedades.py recoger           sin modelo, sin fetch: hermes --version frente a git ls-remote --tags (sin canary),
-                                      y el commit instalado del plugin frente al de GitHub → novedades/<AAAA-MM>.json
+                                      el commit instalado del plugin frente al de GitHub y los cambios de los últimos
+                                      45 días de la documentación de Google Search → novedades/<AAAA-MM>.json
   hseo_novedades.py proponer "<título>" "<qué aporta y a qué número>" "<riesgo>"   → puerta «adoptar» (sistema)
   hseo_novedades.py descartar "<título>" "<por qué no aporta>"                       → cuaderno, sin molestar
 
@@ -65,6 +66,15 @@ def recoger() -> dict:
                                      "hay_nueva": bool(instalada and ultima and ultima > instalada)},
          "plugin": {"instalado": commit_inst or "?", "github": head or "?", "al_dia": bool(head and commit_inst and head.startswith(commit_inst[:7]))},
          "fuentes": (B.leer(B.home() / "novedades" / "fuentes.json") or {}).get("fuentes", [])}
+    # lo que Google ha cambiado en su documentación (registro oficial, con fecha): el modelo no lo cita de memoria
+    try:
+        G = _cargar("hseo_google")
+        fallo = G.docs_actualizar()
+        r["google_docs"] = G.docs_recientes(45)
+        if fallo:
+            r["google_docs_fallo"] = fallo
+    except Exception as e:   # noqa: BLE001
+        r["google_docs"], r["google_docs_fallo"] = [], str(e)[:150]
     d = B.home() / "novedades"
     d.mkdir(parents=True, exist_ok=True)
     B.escribir(d / f"{date.today():%Y-%m}.json", r)

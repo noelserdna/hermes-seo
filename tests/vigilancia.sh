@@ -34,6 +34,28 @@ e["estado"] = "en-curso"; E.guardar("web", e)
 assert V.ciclo("web", t0 + 40 * 60) == []   # (con la hora real: «en curso» de hace 51 h sería otra incidencia)
 inc = B.leer(V._dir("web") / f"{lanzados[0]}.json"); assert inc["estado"] == "resuelta" and inc["sola"] is False
 PY
+python3 - "$P" "$T" <<'PY' && ok "etapa cortada (tarjeta rendida sin resultado): se reintenta sola; un bloqueo a propósito, no" || bad "etapa cortada"
+import importlib.util, json, sys, time
+from pathlib import Path
+P = Path(sys.argv[1]); T = Path(sys.argv[2]); sys.path.insert(0, str(P))
+def m(n):
+    s = importlib.util.spec_from_file_location(n, P / f"{n}.py"); x = importlib.util.module_from_spec(s); sys.modules[n] = x; s.loader.exec_module(x); return x
+B, E, V = m("hseo_base"), m("hseo_encargos"), m("hseo_vigilancia")
+e = E.lanzar("web", "radar")
+etapa, tid = list(e["tarjetas"].items())[0]
+de_este = lambda: [x for x in V.detectar("web") if x["recurso"] == e["id"]]
+assert de_este() == [], de_este()                                             # tablero sin novedad
+(T / "kanban-lista").write_text(json.dumps([{"id": tid, "status": "blocked"}]))
+(T / "kanban-ver").write_text(json.dumps({"task": {"id": tid}, "events": [{"kind": "claimed"}]}))
+assert de_este() == [], de_este()                                             # bloqueada a propósito: no se toca
+(T / "kanban-ver").write_text(json.dumps({"task": {"id": tid}, "events": [{"kind": "crashed"}, {"kind": "gave_up"}]}))
+x = de_este()
+assert len(x) == 1 and x[0]["clase"] == "parada" and x[0]["arreglo"] == "reintentar" and x[0]["datos"] == {"encargo": e["id"], "etapa": etapa} and "se cortó" in x[0]["texto"], x
+(T / "kanban-lista").write_text("no es json")
+assert de_este() == []                                                        # el tablero no responde: no se inventa
+(T / "kanban-lista").unlink(); (T / "kanban-ver").unlink()
+e["estado"] = "descartado"; E.guardar("web", e)
+PY
 python3 - "$P" <<'PY' && ok "sin arreglo posible (puerta con error): avisa en el primer ciclo, una vez" || bad "sin arreglo"
 import importlib.util, sys, time
 from pathlib import Path
