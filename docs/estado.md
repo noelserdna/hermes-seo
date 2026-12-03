@@ -269,3 +269,8 @@ solo si `vigencia.json` trae `recomendaciones > 0`. Se activa con `crons.vigenci
 - **Pendiente:** los perfiles no tienen `web.backend`; Hermes cae en `openai-native`, que solo funciona con el
   proveedor `openai-codex`, y `web_extract` no existe. Las etapas de investigación usan el MCP `exa`, así que solo
   afecta a los crons con modelo del perfil principal.
+- **Preparación bloqueada (03-12, tarde).** Si la preparación deja `"error": "BLOQUEADO…"` en `publicacion.json` (lo
+  pendiente pide reescribir y ella no puede añadir afirmaciones sin verificar), la comprobación ya no la devuelve a
+  «preparar», que se bloquearía igual: vuelve a la etapa `puerta.rehacer` (redactar), una vez (`vueltas_bloqueo`),
+  con lo que dejó dicho la preparación y la orden de aplicar `verificacion.md` y `lectura.md`. Caso real: el
+  artículo de OAuth de DesarrolloMCP, con 5 cambios de verificación y los de lectura sin aplicar.

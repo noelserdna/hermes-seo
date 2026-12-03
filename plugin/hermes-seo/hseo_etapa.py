@@ -212,24 +212,44 @@ def ejecutar(slug: str, eid: str, etapa: str) -> dict:
     return {**res, "salida": salida, "ejecutor": ejecutor, "modelo": modelo}
 
 
+def _bloqueo(d: Path) -> str:
+    """Lo que dejó dicho la preparación si no pudo llevar el texto a la web («error»: «BLOQUEADO…» en publicacion.json)."""
+    e = str((B.leer(d / "publicacion.json") or {}).get("error") or "").strip()
+    return e if e.upper().startswith("BLOQUEADO") else ""
+
+
 def fin(slug: str, eid: str, etapa: str, res: dict, t0: float) -> dict:
     enc = E.leer(slug, eid)
     ultima = enc["etapas"][-1]["id"] == etapa
     res.setdefault("resumen", "")
-    s = next((x for x in PL.cargar(enc["pipeline"], slug)["etapas"] if x["id"] == etapa), {})
+    pipeline = PL.cargar(enc["pipeline"], slug)
+    s = next((x for x in pipeline["etapas"] if x["id"] == etapa), {})
     clave_vueltas = "vueltas_verificacion" if etapa == "verificar" else f"vueltas_{etapa}"   # una vuelta por etapa
-    if res.get("outcome") == "done" and s.get("si_cambios") and int(enc.get(clave_vueltas) or 0) == 0:
+    if res.get("outcome") == "done" and s.get("si_cambios"):
         d = E.carpeta(slug, eid)
         f = d / (s.get("salida") or f"{etapa}.md")
+        destino = texto = ""
         if _cargar("hseo_revision")._veredicto(f) == "CAMBIOS":
+            # Si la preparación se declaró bloqueada (lo pendiente pide volver a escribir: no puede añadir afirmaciones
+            # que nadie ha verificado), repetir «preparar» no arregla nada: vuelve a donde se rehace el texto. Una vez,
+            # con su propio contador, aunque la vuelta a preparar ya se hubiera gastado.
+            bloqueo = _bloqueo(d) if etapa != "verificar" else ""
+            rehacer = (pipeline.get("puerta") or {}).get("rehacer") or ""
+            if bloqueo and rehacer and rehacer != s["si_cambios"] and not int(enc.get("vueltas_bloqueo") or 0):
+                destino, clave_vueltas = rehacer, "vueltas_bloqueo"
+                texto = ("La preparación no pudo llevar el texto a la web y pide rehacerlo. Aplica los cambios obligatorios "
+                         "de verificacion.md y todos los de lectura.md; lo nuevo que escribas volverá a verificarse.\n\n"
+                         f"Lo que dejó dicho la preparación: {bloqueo[:1500]}\n\n" + f.read_text(errors="replace")[:2200])
+            elif int(enc.get(clave_vueltas) or 0) == 0:
+                destino, texto = s["si_cambios"], f.read_text(errors="replace")[:4000]
+        if destino:
             # una sola vuelta automática: el texto vuelve a la etapa indicada con los cambios pedidos, sin pasar por
             # la persona; las tarjetas siguientes no deben arrancar (la tarjeta se da por fallida y la rehace el bucle)
             (d / f"{f.stem}-1{f.suffix}").write_text(f.read_text(errors="replace"))
-            enc.update(estado="en-vuelta", **{clave_vueltas: 1},
-                       vuelta_pendiente={"desde": s["si_cambios"], "texto": f.read_text(errors="replace")[:4000]})
+            enc.update(estado="en-vuelta", **{clave_vueltas: 1}, vuelta_pendiente={"desde": destino, "texto": texto})
             E.guardar(slug, enc)
-            res = {**res, "outcome": "failed", "reason": f"la verificación pidió cambios: vuelve a {s['si_cambios']} (una vez)",
-                   "vuelta": s["si_cambios"]}
+            res = {**res, "outcome": "failed", "reason": f"la verificación pidió cambios: vuelve a {destino} (una vez)",
+                   "vuelta": destino}
             B.anotar(C.carpeta(slug) / "etapas.jsonl", {
                 "ts": B.ahora(), "encargo": eid, "pipeline": enc["pipeline"], "etapa": etapa,
                 "tarjeta": (enc.get("tarjetas") or {}).get(etapa, ""), "resultado": "cambios", "motivo": res["reason"],
