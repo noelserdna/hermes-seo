@@ -63,6 +63,34 @@ $H datos comparar web c-reciente | jq -e '.listo == false and (.motivo | test("2
 $H datos comparar web no-existe >/dev/null 2>&1 && bad "comparar un cambio inventado" || ok "comparar: un cambio que no existe da error"
 si "recoger sin capacidades: no falla ni avisa" "[ -z \"\$(HSEO_URL_GOOGLE_ESTADO=$ROOT/tests/dobles/google-incidentes.json $H datos recoger web)\" ]"
 si "recoger: deja el calendario de Google y su página en la memoria" "[ -s $HERMES_SEO_HOME/google/actualizaciones.json ]"
+# páginas nuevas en el sitemap propio (webs donde publica otra persona): primera foto sin aviso, luego solo lo nuevo
+python3 - "$ROOT/plugin/hermes-seo" "$HERMES_SEO_HOME/clientes/web" <<'PY' && ok "páginas nuevas: primera foto callada, aviso una sola vez, un sitemap viejo no repite" || bad "páginas nuevas"
+import importlib.util, json, sys
+from pathlib import Path
+P, W = Path(sys.argv[1]), Path(sys.argv[2])
+s = importlib.util.spec_from_file_location("hseo_datos", P / "hseo_datos.py"); D = importlib.util.module_from_spec(s); sys.modules["hseo_datos"] = D; s.loader.exec_module(D)
+uno = "<urlset><url><loc>https://web.com/a</loc></url></urlset>"
+dos = "<urlset><url><loc>https://web.com/a</loc></url><url><loc>https://web.com/b</loc></url></urlset>"
+web = {"https://web.com/sitemap.xml": "<sitemapindex><sitemap><loc>https://web.com/s1.xml</loc></sitemap></sitemapindex>",
+       "https://web.com/s1.xml": uno}
+D._leer_url = lambda u: web.get(u, "")
+assert D.paginas_nuevas("web") == "" and not (W / "datos" / "paginas").exists(), "sin activar no hace nada"
+original = (W / "cliente.json").read_text()
+cfg = json.loads(original); cfg["indexacion"] = {"avisar_nuevas": True}
+(W / "cliente.json").write_text(json.dumps(cfg))
+assert D.paginas_nuevas("web") == "", "la primera foto no avisa"
+web["https://web.com/s1.xml"] = dos
+r = D.paginas_nuevas("web")
+assert "1 página nueva" in r and "- https://web.com/b" in r and "- https://web.com/a" not in r, r
+assert D.paginas_nuevas("web") == "", "no repite"
+web["https://web.com/s1.xml"] = uno
+assert D.paginas_nuevas("web") == ""
+web["https://web.com/s1.xml"] = dos
+assert D.paginas_nuevas("web") == "", "tras un día con el sitemap viejo, no vuelve a avisar de b"
+web.clear()
+assert D.paginas_nuevas("web") == "" and "https://web.com/b" in (W / "datos" / "paginas" / "sitemap.txt").read_text(), "sitemap caído: ni aviso ni foto vacía"
+(W / "cliente.json").write_text(original)
+PY
 python3 - "$ROOT/plugin/hermes-seo" "$HERMES_SEO_HOME/clientes/web" <<'PY' && ok "prepara: el código deja datos-resumen.json antes de la etapa" || bad "prepara"
 import importlib.util, json, sys
 from pathlib import Path

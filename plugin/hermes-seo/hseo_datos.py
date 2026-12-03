@@ -9,7 +9,12 @@
   hseo_datos.py preguntas <web> [--dias 28] consultas que son preguntas (qué, cómo, por qué…): lo que la gente pregunta de verdad
   hseo_datos.py comparar <web> <cambio>   antes y después de un cambio de cambios.jsonl (28 días)
 
-`recoger` solo imprime si algo falla (el cron lo entrega tal cual; una salida vacía no avisa a nadie).
+`recoger` solo imprime si algo falla o si la web tiene páginas nuevas que nadie le ha pedido a Google (el cron lo
+entrega tal cual; una salida vacía no avisa a nadie).
+
+Páginas nuevas (cliente.json → indexacion: {avisar_nuevas: true, sitemap: "<URL>" opcional}): cada día se compara el
+sitemap de la web con la foto de datos/paginas/sitemap.txt. Sirve para las webs donde publica otra persona desde su
+panel: Google no se entera solo, y hay que pedirle la indexación a mano en Search Console.
 """
 from __future__ import annotations
 
@@ -21,6 +26,7 @@ import sqlite3
 import subprocess
 import sys
 import os
+import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -157,12 +163,89 @@ def recoger(slug: str, hoy: date | None = None) -> list:
                                       "calendario de actualizaciones de Google")
     except Exception:   # noqa: BLE001
         pass
+    try:   # páginas que ha publicado otra persona desde el panel de la web: avisar para pedir su indexación
+        aviso = paginas_nuevas(slug)
+        if aviso:
+            AVISOS[slug] = aviso
+    except Exception as e:   # noqa: BLE001
+        fallos.append(f"páginas nuevas: {str(e)[:150]}")
     try:   # veredicto (sin modelo) de las tandas cuya ventana ya acabó
         _cargar("hseo_tandas").vencidas(slug)
     except Exception as e:   # noqa: BLE001
         fallos.append(f"veredicto de tandas: {str(e)[:150]}")
     B.anotar(C.carpeta(slug) / "datos" / "recogidas.jsonl", {"ts": B.ahora(), "fallos": [f for f in fallos if f]})
     return [f for f in fallos if f]
+
+
+AVISOS: dict = {}   # web → aviso de páginas nuevas de la última recogida (lo imprime `recoger`)
+UA = "hermes-seo/0.1 (+https://github.com/noelserdna/hermes-seo)"
+
+
+def _leer_url(url: str) -> str:
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=25) as r:
+            return r.read(20_000_000).decode("utf-8", "replace")
+    except Exception:   # noqa: BLE001
+        return ""
+
+
+def urls_sitemap(inicio: str, limite: int = 40) -> set:
+    """Todas las URL de un sitemap (siguiendo los índices). Vacío si no se pudo leer."""
+    pend, vistos, urls = [inicio], set(), set()
+    while pend and len(vistos) < limite:
+        u = pend.pop(0)
+        if u in vistos:
+            continue
+        vistos.add(u)
+        xml = _leer_url(u)
+        locs = re.findall(r"<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)", xml)
+        if "<sitemapindex" in xml:
+            pend += locs
+        else:
+            urls.update(locs)
+    return urls
+
+
+def paginas_nuevas(slug: str) -> str:
+    """Compara el sitemap de la web con la foto anterior y devuelve el aviso de las páginas nuevas ("" si no hay, si
+    la web no lo tiene activado o si es la primera foto). La foto solo crece: un sitemap viejo servido un día (una
+    copia de respaldo, una caché) no hace que al siguiente se avise otra vez de lo mismo."""
+    cfg = C.leer(slug)
+    conf = cfg.get("indexacion") or {}
+    if not conf.get("avisar_nuevas"):
+        return ""
+    urls = urls_sitemap(str(conf.get("sitemap") or f"{str(cfg.get('url') or '').rstrip('/')}/sitemap.xml"))
+    if not urls:
+        B.anotar(C.carpeta(slug) / "datos" / "recogidas.jsonl",
+                 {"ts": B.ahora(), "aviso": "páginas nuevas: no se pudo leer el sitemap"})
+        return ""
+    foto = C.carpeta(slug) / "datos" / "paginas" / "sitemap.txt"
+    foto.parent.mkdir(parents=True, exist_ok=True)
+    antes = set(foto.read_text().split()) if foto.exists() else None
+    foto.write_text("\n".join(sorted(urls | (antes or set()))) + "\n")
+    if antes is None:
+        return ""
+    nuevas = sorted(urls - antes)
+    if not nuevas:
+        return ""
+    B.anotar(foto.parent / "nuevas.jsonl", {"ts": B.ahora(), "urls": nuevas})
+    nombre = cfg.get("nombre") or slug
+    n = len(nuevas)
+    lineas = [f"🆕 {nombre}: hay 1 página nueva en la web." if n == 1 else f"🆕 {nombre}: hay {n} páginas nuevas en la web."]
+    lineas += [f"- {u}" for u in nuevas[:30]]
+    if n > 30:
+        lineas.append(f"- … y {n - 30} más (lista completa en datos/paginas/nuevas.jsonl)")
+    lineas.append("Google no se entera solo: falta pedir su indexación en Search Console (Inspección de URLs → "
+                  "Solicitar indexación; admite unas 10 al día).")
+    texto = "\n".join(lineas)
+    try:
+        HC = _cargar("hseo_correo")
+        if HC.por_correo(slug):
+            plural = "s" if n != 1 else ""
+            HC.encolar(slug, f"🆕 {nombre}: {n} página{plural} nueva{plural} sin pedir a Google", texto, tipo="aviso")
+    except Exception:   # noqa: BLE001 — el aviso nunca frena la recogida
+        pass
+    return texto
 
 
 def avanzar_aterrizaje(slug: str) -> str:
@@ -432,6 +515,8 @@ def main(argv=None) -> int:
             fallos = recoger(x.web)
             if fallos:
                 print(f"⚠️ No se pudieron recoger todos los datos de {x.web}:\n" + "\n".join(f"- {f}" for f in fallos))
+            if AVISOS.get(x.web):
+                print(AVISOS[x.web])
         elif x.cmd == "actualizar":
             print(f"{actualizar(x.web)} días cargados")
         elif x.cmd == "resumen":
