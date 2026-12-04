@@ -142,6 +142,12 @@ def validar(cfg: dict) -> list:
                                         for k, v in seo["colecciones"].items())):
         e.append("capacidades.publicacion.seo (solo con mcp): {colecciones: {\"/ruta/\": \"colección\"}, leer, actualizar} "
                  "para cambiar títulos y metas de páginas ya publicadas")
+    por = pub.get("portada")
+    if por is not None and not (isinstance(por, dict) and str(por.get("estilo") or "").strip()
+                                and (por.get("subir") is None or (ad == "mcp" and isinstance(por["subir"], dict)
+                                                                  and str(por["subir"].get("herramienta") or "").strip()))):
+        e.append("capacidades.publicacion.portada: {estilo: \"cómo son las portadas\", subir: {herramienta, args}} "
+                 "(subir, solo con mcp): las piezas nuevas no se aprueban sin su imagen de portada")
     prep = pub.get("preparar")
     if prep is not None and not (isinstance(prep, dict) and re.fullmatch(r"[a-z][a-z0-9-]{1,60}", str(prep.get("skill", "")))
                                  and prep.get("ejecutor", "hermes") in ("hermes", "claude")

@@ -219,4 +219,16 @@ echo '{"tipo":"nuevo","titulo":"Un título de prueba suficientemente largo","met
 GA=$(bash "$ROOT/etapa.sh" web "$EA" comprobar | tail -1 | jq -r '.puerta // empty')
 si "verificación con CAMBIOS pero comprobado que están aplicados: sin aviso grave por la verificación" "[ -n '$GA' ] && $PU ver $GA | jq -e '([.revision.avisos[] | select(.codigo == \"verificacion-cambios\")] | length == 0) and any(.revision.avisos[]; .codigo == \"verificacion-aplicados\")'"
 no "una pipeline con si_cambios a una etapa posterior no valida" "python3 -c \"import importlib.util,sys;s=importlib.util.spec_from_file_location('p','$P/hseo_pipelines.py');m=importlib.util.module_from_spec(s);sys.modules['p']=m;s.loader.exec_module(m);sys.exit(1 if m.validar({'id':'x','nombre':'x','etapas':[{'id':'a','perfil':'seo-redactor','skill':'redactar','si_cambios':'b'},{'id':'b','perfil':'seo-redactor','skill':'redactar'}]}) else 0)\""
+# ── portada: la puerta nace con aviso grave; al poner la imagen se revisa otra vez y se vuelve a enviar ──
+$C config web capacidades.publicacion.portada '{"estilo":"foto en blanco y negro"}' >/dev/null
+RP=$($EN lanzar web articulo --param tema='Con portada' --excepcion); EP=$(echo "$RP" | jq -r .encargo); DP=$HERMES_SEO_HOME/clientes/web/encargos/$EP
+for e in investigar redactar verificar revisar-lectura preparar; do bash "$ROOT/etapa.sh" web "$EP" "$e" >/dev/null; done
+echo '{"tipo":"nuevo","titulo":"Un título de prueba suficientemente largo","meta_descripcion":"Meta","contenido":"borrador.md"}' > $DP/publicacion.json
+GP=$(bash "$ROOT/etapa.sh" web "$EP" comprobar | tail -1 | jq -r '.puerta // empty')
+si "web con portadas: la puerta de un artículo nuevo sin imagen no se puede aprobar" "[ -n '$GP' ] && $PU ver $GP | jq -e '([.revision.avisos[]|select(.codigo==\"portada-falta\" and .grave)]|length == 1) and (.texto|test(\"Portada: falta\"))'"
+GRAVES=$($PU ver $GP | jq '.revision.graves')
+jq '.correo = {"codigos":{"acepto":"viejo"},"enviado":"x"}' $HERMES_SEO_HOME/puertas/$GP.json > $T/g && mv $T/g $HERMES_SEO_HOME/puertas/$GP.json
+printf '\211PNG-falso' > $T/p.png
+OUTP=$(python3 $P/hseo_cli.py portada web $EP $T/p.png)
+si "al poner la portada, la puerta abierta pierde ese aviso, su texto se rehace y se reenvía (sin los códigos viejos)" "[ -f $DP/portada.png ] && echo '$OUTP' | grep -q 'revisada de nuevo' && $PU ver $GP | jq -e '(.revision.graves == $GRAVES - 1) and ([.revision.avisos[]|select(.codigo==\"portada-falta\")]|length == 0) and (.texto|test(\"Portada: falta\")|not) and (.texto|test(\"🧭 Encargado: [0-9]+ aviso\\\\(s\\\\)[^🧭]*🧭\")|not) and (has(\"correo\")|not) and .estado == \"abierta\"'"
 exit $fail

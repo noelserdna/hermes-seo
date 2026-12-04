@@ -256,6 +256,25 @@ def abrir(slug: str, eid: str | None = None, tipo: str | None = None, titulo: st
     return puerta
 
 
+def refrescar(gid: str) -> dict:
+    """Vuelve a pasar la revisión mecánica a una puerta ABIERTA cuando alguien ha completado lo que faltaba (p. ej. la
+    portada) y la deja para reenviar con sus opciones de ahora. Lo decidido no se toca."""
+    with B.cerrojo("puertas"):
+        p = leer(gid)
+        if p.get("estado") != "abierta" or not p.get("encargo"):
+            raise Rechazo("Solo se vuelve a revisar una puerta abierta de un encargo")
+        rev = _revision(p["cliente"], p["encargo"], p["tipo"])
+        texto = re.sub(r"\A🧭 Encargado: \d+ aviso\(s\)\n.*?\n\n", "", str(p.get("texto") or ""), count=1, flags=re.S)
+        if rev.get("avisos"):
+            texto = (f"🧭 Encargado: {len(rev['avisos'])} aviso(s)\n"
+                     + "\n".join(f"{'⛔' if a.get('grave') else '⚠️'} {a['texto']}" for a in rev["avisos"]) + "\n\n" + texto)
+        p.update(revision=rev, texto=texto)
+        for k in ("correo", "tg_vista"):   # los códigos del correo anterior dejan de valer: se envía otra vez
+            p.pop(k, None)
+        B.escribir(indice(gid), p)
+        return p
+
+
 # ── decidir y deshacer ─────────────────────────────────────────────────────────────────────────────────────────────
 def _registrar(puerta: dict, verbo: str, texto: str, actor: dict, prueba: dict, ventana_s: int) -> dict:
     puerta.update(estado="decidida", firmar_en=time.time() + ventana_s,

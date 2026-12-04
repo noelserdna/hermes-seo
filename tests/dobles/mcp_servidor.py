@@ -28,6 +28,7 @@ HERRAMIENTAS = [
     {"name": "estadisticas_blog", "annotations": {"readOnlyHint": True}},
     {"name": "embudo", "annotations": {"readOnlyHint": True}},
     {"name": "guardar_articulo", "annotations": {"readOnlyHint": False}},
+    {"name": "subir_portada", "annotations": {"readOnlyHint": False}},
     {"name": "content_get", "annotations": {"readOnlyHint": True}},
     {"name": "content_update", "annotations": {"readOnlyHint": False}},
     {"name": "despublicar_articulo", "annotations": {"readOnlyHint": False, "destructiveHint": True}},
@@ -124,6 +125,10 @@ def pedir(metodo, url, datos, cab, form=False):
                 sl = a.get("slug"); pre = "" if a.get("idioma") == "en" else "/es"
                 res = {"ok": True, "id": e["id"], "lang": a.get("idioma"), "slug": sl, "url": f"{ORIGEN}{pre}/{sl}",
                        "warnings": ["meta corta"] if a.get("idioma") == "en" else []}
+            elif p["name"] == "subir_portada":
+                if e.get("falla_portada"):
+                    return _r(200, {"jsonrpc": "2.0", "id": datos["id"], "result": {"isError": True, "content": [{"type": "text", "text": "Máximo 5 MB"}]}})
+                res = {"ok": True, "cover": "/blog/img/x.jpg"}
             elif p["name"] == "articulos":
                 res = {"datos": e.get("articulos", [])}
             elif p["name"] == "despublicar_articulo":

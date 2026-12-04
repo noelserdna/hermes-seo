@@ -68,6 +68,10 @@ def contexto(slug: str, etapa: str | None = None) -> str:
     guias = (cfg["capacidades"].get("publicacion") or {}).get("guias")
     if guias:
         l.append(f"- Guías de la web (léelas antes de escribir o revisar; mandan sobre las reglas genéricas): {', '.join(guias)}")
+    portada = (cfg["capacidades"].get("publicacion") or {}).get("portada")
+    if isinstance(portada, dict):
+        l.append("- Portada de cada pieza nueva (obligatoria; la imagen NO la haces tú, la pone una persona): al preparar "
+                 f"la publicación deja `portada.md`. Estilo de la marca: {portada.get('estilo') or 'el de las portadas ya publicadas'}")
     if cfg.get("competidores"):
         l.append(f"- Competidores: {', '.join(cfg['competidores'])}")
     motores = (cfg.get("ia") or {}).get("motores")

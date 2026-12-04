@@ -270,6 +270,10 @@ def huella(p: dict) -> dict:
             partes += str(nombre).encode() + b"\0" + g.read_bytes() + b"\0"
     if partes:
         out["contenido"] = h(partes)
+    for ext in (".jpg", ".jpeg", ".png", ".webp"):
+        if (d / f"portada{ext}").is_file():
+            out["portada"] = h((d / f"portada{ext}").read_bytes())
+            break
     pr = pub.get("pr") or pub.get("pr_url")
     sha = _cabeza_pr(p["cliente"], str(pr)) if pr else ""
     if sha:

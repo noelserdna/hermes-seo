@@ -102,6 +102,11 @@ def _publicar(slug: str, d: Path, avisos: list) -> None:
         _aviso(avisos, False, "meta-larga", f"La meta descripción tiene {len(desc)} caracteres (Google corta hacia 160)")
     if not pub.get("hipotesis"):
         _aviso(avisos, False, "sin-hipotesis", "No dice qué se espera conseguir (sin hipótesis no habrá veredicto)")
+    P = _cargar("hseo_publicacion")
+    if pub.get("tipo") == "nuevo" and P.conf_portada(C.leer(slug)) and not P.portada_de(d):
+        # las webs con portada de marca no publican una pieza nueva sin ella; la imagen la pone una persona
+        escena = "la escena está en portada.md" if (d / "portada.md").exists() else "y la preparación no dejó portada.md con la escena"
+        _aviso(avisos, True, "portada-falta", f"Portada: falta ({escena}). Se pone con: hseo portada {slug} {d.name} <imagen>")
     if len(re.findall(r"^#\s", cuerpo, re.M)) > 1:
         _aviso(avisos, False, "varios-h1", "Tiene más de un título principal (#)")
     # canibalización: otra URL ya publicada para la misma búsqueda principal

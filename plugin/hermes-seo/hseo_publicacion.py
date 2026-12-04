@@ -364,6 +364,73 @@ def _plantilla_args(plantilla: dict, valores: dict) -> dict:
     return out
 
 
+# ── portada de las piezas nuevas (capacidades.publicacion.portada) ──────────────────────────────────────────────────
+# {"estilo": "cómo son las portadas de la marca", "subir": {"herramienta": …, "args": {…plantilla con {id} {nombre}
+# {tipo} {base64} {alt}…}}}. La imagen no la genera el sistema: una persona (o su sesión de trabajo) la deja en la
+# carpeta del encargo con `hseo portada`; la etapa «preparar» describe la escena en portada.md. Sin imagen, la puerta
+# de un artículo nuevo no se puede aprobar (hseo_revision).
+PORTADA_TIPOS = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+PORTADA_MAX = 5 * 1024 * 1024
+
+
+def conf_portada(cfg: dict) -> dict:
+    p = ((cfg.get("capacidades") or {}).get("publicacion") or {}).get("portada")
+    return p if isinstance(p, dict) else {}
+
+
+def portada_de(d: Path) -> Path | None:
+    """La imagen de portada que hay en la carpeta del encargo (portada.jpg|jpeg|png|webp), o None."""
+    for ext in PORTADA_TIPOS:
+        f = d / f"portada{ext}"
+        if f.is_file() and f.stat().st_size > 0:
+            return f
+    return None
+
+
+def poner_portada(slug: str, eid: str, imagen: str) -> str:
+    """Deja la imagen en la carpeta del encargo y, si su puerta ya está abierta, la vuelve a revisar y a enviar."""
+    cfg = C.leer(slug)
+    if not conf_portada(cfg):
+        raise Rechazo(f"{cfg['nombre']} no tiene portadas configuradas (capacidades.publicacion.portada)")
+    E.leer(slug, eid)
+    f = Path(imagen).expanduser()
+    if not f.is_file():
+        raise Rechazo(f"No encuentro la imagen {imagen}")
+    ext = f.suffix.lower()
+    if ext not in PORTADA_TIPOS:
+        raise Rechazo("La portada tiene que ser JPG, PNG o WebP")
+    if not 0 < f.stat().st_size <= PORTADA_MAX:
+        raise Rechazo("La portada no puede pasar de 5 MB")
+    d = E.carpeta(slug, eid)
+    for otra in PORTADA_TIPOS:
+        (d / f"portada{otra}").unlink(missing_ok=True)
+    shutil.copyfile(f, d / f"portada{ext}")
+    PU = _cargar("hseo_puertas")
+    abierta = next((p for p in PU.puertas(("abierta",)) if p.get("cliente") == slug and p.get("encargo") == eid), None)
+    if not abierta:
+        return f"🖼 Portada guardada en {eid}: se subirá al publicar"
+    p = PU.refrescar(abierta["id"])
+    return (f"🖼 Portada guardada en {eid}. Puerta {p['id']} revisada de nuevo: "
+            + (f"quedan {PU.graves(p)} aviso(s) grave(s)" if PU.graves(p) else "ya se puede aprobar") + " (se vuelve a enviar)")
+
+
+def _subir_portada(slug: str, conf: dict, d: Path, pieza, alt: str = "") -> str:
+    """Sube la portada a la pieza recién guardada. No tumba la publicación: si falla, lo dice el resultado."""
+    s = (conf.get("portada") or {}).get("subir") or {}
+    f = portada_de(d)
+    if not s.get("herramienta") or not f or pieza in (None, ""):
+        return ""
+    import base64
+    valores = {"id": pieza, "nombre": f.name, "tipo": PORTADA_TIPOS[f.suffix.lower()],
+               "base64": base64.b64encode(f.read_bytes()).decode(), "alt": alt}
+    args = s.get("args") or {"articulo": "{id}", "nombre": "{nombre}", "tipo": "{tipo}", "contenido_base64": "{base64}"}
+    try:
+        _cargar("hseo_mcp").llamar(slug, s["herramienta"], _plantilla_args(args, valores), escribir=True)
+        return "portada subida"
+    except Exception as e:   # noqa: BLE001
+        return f"⚠️ la portada NO se subió ({str(e)[:160]}): súbela a mano"
+
+
 def _idioma(pub: dict, cfg: dict) -> str:
     if pub.get("idioma"):
         return str(pub["idioma"])
@@ -413,8 +480,10 @@ def mcp(slug: str, eid: str, cfg: dict, pub: dict, meta: dict, cuerpo: str, firm
         rt = guardar(t, tm, tc, original)
         hechos.append(f"{_idioma(t, cfg)}: {rt.get(campo_url) or rt.get(campo_id)}")
         avisos += [str(w) for w in rt.get("warnings") or []]
-    B.escribir(d / "publicado.json", {"principal": original, "hechos": hechos, "ts": B.ahora()})   # para deshacer después
-    return "MCP " + " · ".join(hechos) + (f" · avisos de la web: {'; '.join(avisos)[:300]}" if avisos else "")
+    portada = _subir_portada(slug, conf, d, original, str(pub.get("portada_alt") or "")) if pub.get("tipo") == "nuevo" else ""
+    B.escribir(d / "publicado.json", {"principal": original, "hechos": hechos, "ts": B.ahora(),   # para deshacer después
+                                      **({"portada": portada} if portada else {})})
+    return "MCP " + " · ".join(hechos + ([portada] if portada else [])) + (f" · avisos de la web: {'; '.join(avisos)[:300]}" if avisos else "")
 
 
 # ── solo el SEO de páginas ya publicadas, por MCP (títulos y metas; nunca el texto ni el estado) ──────────────────────

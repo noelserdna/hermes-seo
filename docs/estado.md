@@ -282,3 +282,14 @@ solo si `vigencia.json` trae `recomendaciones > 0`. Se activa con `crons.vigenci
   perfiles; hacerlo con una redacción viva la dejó sin resultado (la tarjeta se bloqueó con «el JSON final no trae
   outcome» y la sesión del redactor siguió sola). Ahora el instalador se niega (código 3) si algún encargo tiene un
   cerrojo `.estado/lock/pid` vivo; `--forzar` lo salta.
+
+## 04-12: portada obligatoria en las piezas nuevas
+
+- `capacidades.publicacion.portada` = `{estilo, subir: {herramienta, args}}` (`subir`, solo con adaptador `mcp`). El
+  sistema no genera imágenes: «preparar» deja `portada.md` (escena, qué lleva el color de la marca, texto alternativo
+  por idioma) y `portada_alt` en `publicacion.json`.
+- La puerta de un artículo nuevo nace con el aviso grave `portada-falta` («Portada: falta») y no se puede aprobar.
+- `hseo portada <web> <encargo> <imagen>` (JPG, PNG o WebP, hasta 5 MB) la deja en la carpeta del encargo; si la puerta
+  está abierta, se revisa de nuevo (`hseo_puertas.refrescar`) y se vuelve a enviar con sus opciones de ahora.
+- Al publicar por MCP se sube a la pieza principal tras guardarla. Si la web la rechaza, el artículo queda publicado y
+  el resultado lo dice. La imagen entra en la huella del correo: cambiarla después del correo reabre la puerta.

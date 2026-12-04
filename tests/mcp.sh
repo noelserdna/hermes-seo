@@ -77,6 +77,30 @@ assert "es: https://web.test/es/oir-al-guia" in r and "en: https://web.test/hear
 PY
 si "queda apuntado en cambios.jsonl y con qué deshacerlo" "grep -q '\"adaptador\": \"mcp\"' $W/cambios.jsonl && jq -e '.principal == 101' $W/encargos/enc1/publicado.json"
 
+# ── portada: sin imagen la puerta de un artículo nuevo no se aprueba; con ella, se sube al publicar ──
+no "la portada exige decir el estilo" "$C config tour capacidades.publicacion.portada '{\"subir\":{\"herramienta\":\"subir_portada\"}}'"
+$C config tour capacidades.publicacion.portada '{"estilo":"foto en blanco y negro con el móvil en amarillo","subir":{"herramienta":"subir_portada"}}' >/dev/null || bad "config portada"
+d="$W/encargos/encp"; mkdir -p "$d/.estado"; cp "$W/encargos/enc1/"*.md "$W/encargos/enc1/publicacion.json" "$d/"; rm -f "$d/publicado.json"
+jq '. + {id:"encp",cliente:"tour"}' "$W/encargos/enc1/encargo.json" > "$d/encargo.json" 2>/dev/null || echo '{"id":"encp","cliente":"tour","pipeline":"articulo","etapas":[]}' > "$d/encargo.json"
+rev() { python3 $ROOT/plugin/hermes-seo/hseo_revision.py revisar tour encp publicar; }
+si "artículo nuevo sin portada: aviso grave que dice cómo ponerla" "rev | jq -e '[.avisos[]|select(.codigo==\"portada-falta\" and .grave and (.texto|test(\"hseo portada tour encp\")))]|length == 1'"
+si "el contexto de las etapas pide portada.md con el estilo de la marca" "python3 -c \"import sys; sys.path.insert(0,'$ROOT/plugin/hermes-seo'); import hseo_etapa as H; t=H.contexto('tour','preparar'); assert 'portada.md' in t and 'en amarillo' in t\""
+H="python3 $ROOT/plugin/hermes-seo/hseo_cli.py"
+printf 'no es imagen' > "$T/portada.txt"; printf '\377\330\377jpeg-falso' > "$T/foto.jpg"
+no "la portada tiene que ser una imagen" "$H portada tour encp $T/portada.txt"
+si "hseo portada la deja en la carpeta del encargo" "$H portada tour encp $T/foto.jpg | grep -q 'se subirá al publicar' && [ -f $d/portada.jpg ]"
+no "con la portada puesta ya no hay aviso de portada" "rev | jq -e '.avisos[]|select(.codigo==\"portada-falta\")'"
+jq '.llamadas = []' $MCP_DOBLE_ESTADO > $T/x && mv $T/x $MCP_DOBLE_ESTADO
+R=$(pub tour encp)
+si "al publicar se sube a la pieza principal, con su nombre, tipo y contenido" "echo '$R' | grep -q 'portada subida' && jq -e '[.llamadas[]|select(.name==\"subir_portada\")|.arguments] | length == 1 and (.[0].nombre == \"portada.jpg\") and (.[0].tipo == \"image/jpeg\") and (.[0].articulo|type == \"number\") and (.[0].contenido_base64|length > 8)' $MCP_DOBLE_ESTADO"
+jq '.falla_portada = true' $MCP_DOBLE_ESTADO > $T/x && mv $T/x $MCP_DOBLE_ESTADO; rm -f "$d/publicado.json"
+R=$(pub tour encp); si "si la web rechaza la portada, el artículo queda publicado y el resultado lo avisa" "echo '$R' | grep -q 'la portada NO se subió' && echo '$R' | grep -q '^MCP es:'"
+jq 'del(.falla_portada)' $MCP_DOBLE_ESTADO > $T/x && mv $T/x $MCP_DOBLE_ESTADO
+$C config tour capacidades.publicacion.portada null >/dev/null 2>&1 || python3 - "$W/cliente.json" <<'PY2'
+import json, sys
+f = sys.argv[1]; c = json.load(open(f)); c["capacidades"]["publicacion"].pop("portada", None); json.dump(c, open(f, "w"), ensure_ascii=False, indent=1)
+PY2
+
 d="$W/encargos/enc2"; mkdir -p "$d"; printf -- '---\nmeta_descripcion: x\n---\nCuerpo.\n' > "$d/borrador.md"
 echo '{"tipo":"nuevo","url":"https://web.test/es/sin-titulo","contenido":"borrador.md"}' > "$d/publicacion.json"
 R=$(pub tour enc2); [ $? = 2 ] && echo "$R" | grep -q "Falta el título" && ok "si la web dice que no, la puerta da el motivo de la web" || bad "error de la web: $R"

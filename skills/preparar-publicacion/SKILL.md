@@ -52,6 +52,14 @@ Etapa de una pipeline de hermes-seo (perfil habitual: `seo-redactor`).
    reescribe `publicacion.json` con el mismo formato, `clase`, `hipotesis` y `como_deshacer`, y `"verificacion"`.
 6. **Si publica por su servidor MCP** («publica con: mcp»): añade los campos que pidan sus reglas de formato (p. ej.
    `publico`, `categoria`) y respeta esas reglas al pie de la letra (resaltado del título, primer párrafo, secciones).
+7. **Si la web pide portada** (`contexto-cliente.md` → «Portada de cada pieza nueva») y la pieza es nueva: escribe
+   `portada.md` para quien haga la imagen. Tú no generas ni buscas imágenes. Debe llevar:
+   - **Escena**: qué se ve, dónde y quién, en 3-5 líneas, concreta y ligada a la idea central del artículo (no una
+     foto genérica del tema). Sin texto dentro de la imagen, sin marcas ni personas reconocibles.
+   - **Estilo**: el de la marca, tal como lo dice el contexto, y qué elemento exacto lleva el color de la marca.
+   - **Texto alternativo** en cada idioma de la pieza: describe lo que se ve en una frase, no repite el título.
+   Añade a `publicacion.json` (y a cada traducción) `"portada_alt": "<el texto alternativo en ese idioma>"`. La puerta
+   avisará de que falta la imagen hasta que una persona la ponga: eso es lo esperado, no un fallo tuyo.
 
 ## Al terminar
 Termina tu respuesta con una sola línea que resuma el resultado (la estación la usa como resumen de la tarjeta).
