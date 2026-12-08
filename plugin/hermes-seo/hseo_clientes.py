@@ -154,6 +154,12 @@ def validar(cfg: dict) -> list:
                                  and re.fullmatch(r"\d{1,3}[mh]", str(prep.get("max_runtime", "60m")))):
         e.append("capacidades.publicacion.preparar: {skill, ejecutor: hermes|claude, max_runtime} (cómo lleva esta web "
                  "el texto revisado a su sitio: un PR en su repo, campos para su MCP…)")
+    vid = cap.get("video")
+    if vid is not None and not (isinstance(vid, dict) and str(vid.get("estilo") or "").strip()
+                                and all(isinstance(vid.get(k, ""), str) for k in ("duracion", "pantalla", "marca"))
+                                and all(isinstance(vid.get(k, []), list) for k in ("guias", "siglas"))):
+        e.append("capacidades.video: {estilo: \"cómo son los vídeos de la web\", duracion, pantalla, marca, guias: [ficheros], siglas: [las que la voz no debe bajar a minúsculas]} "
+                 "(vídeos prácticos con pantalla grabada y voz en off)")
     guias = pub.get("guias")
     if guias is not None and not (isinstance(guias, list) and len(guias) <= 20
                                   and all(isinstance(x, str) and x.strip() for x in guias)):
@@ -218,6 +224,8 @@ def capacidades(cfg: dict) -> set:
         c.add(f"difusion:{d}")
     if cfg.get("competidores"):
         c.add("competidores")
+    if isinstance(cap.get("video"), dict):   # vídeos prácticos de sus piezas (pipeline «video»)
+        c.add("video")
     return c
 
 

@@ -1,0 +1,37 @@
+{
+  "id": "video",
+  "nombre": "Vídeo práctico de una pieza (1/2: guion)",
+  "descripcion": "Guion hablado, toma a toma, de un vídeo de pantalla grabada con voz en off a partir de una lección o artículo ya publicado, y su verificación contra la pieza y el código del ejemplo. La puerta enseña el guion: aprobarlo autoriza a generar la voz y a grabar.",
+  "requiere": [
+    "video"
+  ],
+  "parametros": {
+    "pieza": "La pieza de la que sale el vídeo: su dirección o su ruta (p. ej. /aprende/avanzado/01-patrones-diseno)"
+  },
+  "etapas": [
+    {
+      "id": "guion",
+      "titulo": "Guion del vídeo: {pieza}",
+      "perfil": "seo-redactor",
+      "skill": "guion-video",
+      "ejecutor": "hermes",
+      "max_runtime": "120m",
+      "salida": "guion.txt"
+    },
+    {
+      "id": "verificar-guion",
+      "titulo": "Verificar el guion: {pieza}",
+      "perfil": "seo-verificador",
+      "skill": "verificar-guion-video",
+      "ejecutor": "hermes",
+      "max_runtime": "60m",
+      "salida": "verificacion-guion.md",
+      "si_cambios": "guion"
+    }
+  ],
+  "puerta": {
+    "tipo": "decision",
+    "al_aprobar": "pipeline:video-producir",
+    "rehacer": "guion"
+  }
+}

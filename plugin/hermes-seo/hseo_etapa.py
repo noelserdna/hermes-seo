@@ -72,6 +72,12 @@ def contexto(slug: str, etapa: str | None = None) -> str:
     if isinstance(portada, dict):
         l.append("- Portada de cada pieza nueva (obligatoria; la imagen NO la haces tú, la pone una persona): al preparar "
                  f"la publicación deja `portada.md`. Estilo de la marca: {portada.get('estilo') or 'el de las portadas ya publicadas'}")
+    video = cfg["capacidades"].get("video")
+    if isinstance(video, dict):
+        l.append(f"- Vídeo (para los guiones de vídeo; manda sobre las reglas genéricas): {video.get('estilo')}"
+                 + "".join(f" · {n}: {video[k]}" for k, n in (("duracion", "duración"), ("pantalla", "qué se ve en pantalla"),
+                                                              ("marca", "marca")) if video.get(k))
+                 + (f" · guías: {', '.join(video['guias'])}" if video.get("guias") else ""))
     if cfg.get("competidores"):
         l.append(f"- Competidores: {', '.join(cfg['competidores'])}")
     motores = (cfg.get("ia") or {}).get("motores")
@@ -136,6 +142,9 @@ def preparar(slug: str, d: Path, nombre: str) -> None:
         datos = _cargar("hseo_datos").resumen(slug, 28)
     elif nombre == "citas":
         datos = _cargar("hseo_autoridad").citas(slug)
+    elif nombre == "voz-textos":   # del guion aprobado: voz/toma-NN.txt y voz/indice.json (sin modelo)
+        _cargar("hseo_video").textos(slug, d.name)
+        return
     elif nombre == "vigencia":   # escribe él mismo datos-vigencia.json (texto de hoy de la pieza y suministro)
         _cargar("hseo_vigencia").preparar(slug, d)
         return

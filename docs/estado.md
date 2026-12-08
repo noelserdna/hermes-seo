@@ -293,3 +293,19 @@ solo si `vigencia.json` trae `recomendaciones > 0`. Se activa con `crons.vigenci
   está abierta, se revisa de nuevo (`hseo_puertas.refrescar`) y se vuelve a enviar con sus opciones de ahora.
 - Al publicar por MCP se sube a la pieza principal tras guardarla. Si la web la rechaza, el artículo queda publicado y
   el resultado lo dice. La imagen entra en la huella del correo: cambiarla después del correo reabre la puerta.
+
+## 08-12: vídeos prácticos de una pieza (primer tramo, sin instalar)
+
+- `capacidades.video` = `{estilo, duracion, pantalla, marca, guias: [], siglas: []}`: la web puede pedir vídeos
+  (pantalla grabada con voz en off) de sus piezas. Sale en `contexto-cliente.md` como línea «Vídeo».
+- Pipeline `video` (`--param pieza=…`): `guion` (skill `guion-video`, redactor) → `verificar-guion` (skill
+  `verificar-guion-video`; con cambios vuelve al guion una vez) → puerta `decision` con el guion. Aprobarla lanza
+  `video-producir`. No cuenta como pieza nueva.
+- Pipeline `video-producir`: antes de la etapa, el código corta el guion aprobado en `voz/toma-NN.txt` y
+  `voz/indice.json` (`prepara: voz-textos`, `hseo_video.py`; también `hseo video textos <web> <encargo>`); la etapa
+  `paquete` (skill `paquete-video`) deja `video.json`, `tomas.json`, `entorno.json` y `paquete.md`, con los nombres
+  que acordó Claqueta el 08-12 (su referencia será `docs/PAQUETE.md` de Claqueta; ella genera la hoja de montaje con
+  `claqueta-encargo importar`). La entrega vuelve con `entrega.json` (`estado` ok|revisar|fallo y `ficheros`). Acaba sin puerta.
+- Falta (segundo tramo): generar la voz desde el servidor (hay que conectar el MCP de voz a Hermes), llevar el paquete
+  al ordenador que graba, recibir la entrega (MP4, subtítulos, capítulos) y la puerta de publicar el vídeo.
+- Pruebas: `tests/video.sh`.

@@ -1,0 +1,25 @@
+{
+  "id": "video-producir",
+  "nombre": "Vídeo práctico de una pieza (2/2: paquete para grabar)",
+  "descripcion": "Con el guion ya aprobado: corta el texto de la voz por tomas y prepara lo que necesita quien graba y monta (cómo dejar listo el ejemplo, qué se enseña en cada toma, qué no debe verse). La voz, la grabación y el montaje se hacen fuera con ese paquete.",
+  "requiere": [
+    "video"
+  ],
+  "parametros": {
+    "pieza": "La pieza de la que sale el vídeo"
+  },
+  "etapas": [
+    {
+      "id": "paquete",
+      "titulo": "Paquete para grabar: {pieza}",
+      "perfil": "seo-redactor",
+      "skill": "paquete-video",
+      "ejecutor": "hermes",
+      "max_runtime": "60m",
+      "prepara": [
+        "voz-textos"
+      ],
+      "salida": "paquete.md"
+    }
+  ]
+}
