@@ -52,6 +52,7 @@ def conf(cfg: dict) -> dict:
 def tomas(texto: str) -> list:
     """El guion, toma a toma: [{n, etiqueta, plano, frases, parrafos, acciones, notas}]. Rechazo si no es un guion."""
     out, t, parrafo = [], None, []
+    nota = None   # una nota «(( … ))» puede ocupar varias líneas: nada de lo que hay dentro es voz
 
     def cierra():
         if t is not None and parrafo:
@@ -60,6 +61,16 @@ def tomas(texto: str) -> list:
 
     for linea in texto.splitlines():
         s = linea.strip()
+        if nota is not None:
+            nota.append(s.rstrip(") ").strip())
+            if s.endswith("))"):
+                if t is not None:
+                    t["notas"].append(" ".join(x for x in nota if x))
+                nota = None
+            continue
+        if s.startswith("((") and not s.endswith("))"):
+            nota = [s.lstrip("( ").strip()]
+            continue
         m = CABECERA.match(s)
         if m:
             cierra()
@@ -78,6 +89,8 @@ def tomas(texto: str) -> list:
         else:
             parrafo.append(s)
     cierra()
+    if nota is not None:
+        raise Rechazo("Hay una nota «((» que no se cierra con «))»")
     if not out:
         raise Rechazo("No encuentro ninguna toma en el guion («=== TOMA 1 · etiqueta · plano ===»)")
     for i, t in enumerate(out, 1):

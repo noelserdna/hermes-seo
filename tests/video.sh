@@ -33,7 +33,7 @@ cp "$D/verificacion-guion.md" "$T/verif.bak"; printf 'Falta enseñar el plazo.\n
 si "si la verificación del guion sigue pidiendo cambios, es un aviso grave" "python3 $P/hseo_revision.py revisar web $EID decision | jq -e '.graves == 1'"
 cp "$T/verif.bak" "$D/verificacion-guion.md"
 si "con la verificación aprobada no hay aviso grave" "python3 $P/hseo_revision.py revisar web $EID decision | jq -e '.graves == 0'"
-printf '=== TOMA 1 · Presentación · completa ===\n>> Rótulo de título\nHola, y bienvenidos.\nVamos a diseñar BIEN un servidor MCP.\n\n>> teclear: npm run prueba\nEmpecemos.\n(( reiniciar antes ))\n\n=== TOMA 2 · Cierre · completa ===\nNos vemos allí.\n' > "$D/guion.txt"
+printf '=== TOMA 1 · Presentación · completa ===\n>> Rótulo de título\nHola, y bienvenidos.\nVamos a diseñar BIEN un servidor MCP.\n\n>> teclear: npm run prueba\nEmpecemos.\n(( reiniciar antes ))\n\n=== TOMA 2 · Cierre · completa ===\nNos vemos allí.\n\n(( pronunciación:\n- pixi: así se lee PKCE\n- ouaz: OAuth\n))\n' > "$D/guion.txt"
 python3 - "$GID" <<PY && ok "aprobar el guion lanza el paquete para grabar, que hereda el guion" || bad "aprobar el guion"
 import importlib.util, sys, os, json
 from pathlib import Path
@@ -49,6 +49,7 @@ r=$(bash "$ROOT/etapa.sh" web "$E2" paquete | tail -1)
 si "antes de la etapa, el texto de la voz sale por tomas sin acciones ni notas" "[ -f $D2/voz/toma-01.txt ] && [ -f $D2/voz/toma-02.txt ] && ! grep -q 'teclear\|reiniciar\|Rótulo' $D2/voz/toma-01.txt"
 si "el énfasis en mayúsculas pasa a minúsculas, las siglas no, y la línea en blanco separa párrafos" "grep -q 'diseñar bien un servidor MCP' $D2/voz/toma-01.txt && [ \$(grep -c . $D2/voz/toma-01.txt) = 2 ]"
 si "el índice guarda frases, acciones ancladas a su frase y medidas" "jq -e '.tomas == 2 and .detalle[0].acciones[1].tras_frase == \"Vamos a diseñar BIEN un servidor MCP.\" and .detalle[0].acciones[0].tras_frase == null and .detalle[0].notas == [\"reiniciar antes\"] and .detalle[1].audio == \"voz/toma-02.mp3\"' $D2/voz/indice.json"
+si "una nota de varias líneas (pronunciación) no llega a la voz" "! grep -qi 'pixi\|ouaz' $D2/voz/toma-02.txt && jq -e '.detalle[1].notas[0] | test(\"pixi\")' $D2/voz/indice.json"
 si "el paquete acaba sin puerta: queda hecho" "echo '$r' | jq -e '.outcome == \"done\" and (has(\"puerta\")|not)' && jq -e '.estado == \"hecho\"' $D2/encargo.json"
 si "hseo video textos se puede repetir a mano" "python3 $P/hseo_cli.py video textos web $E2 | grep -q '2 tomas'"
 no "sin voz configurada, hseo video voz lo dice" "python3 $P/hseo_cli.py video voz web $E2"
