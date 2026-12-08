@@ -29,6 +29,10 @@ si "el contexto de la etapa lleva las reglas de vídeo de la web" "grep -q 'Víd
 si "el guion lo escribe el redactor con la skill guion-video" "grep -q '^guion||seo-redactor|guion-video' $FALSO_EJECUCIONES && [ -f $D/guion.txt ]"
 GID=$(bash "$ROOT/etapa.sh" web "$EID" verificar-guion | tail -1 | jq -r '.puerta // empty')
 si "al acabar la verificación se abre la puerta de decisión del guion" "[ -n '$GID' ] && $PU ver $GID | jq -e '.tipo == \"decision\" and .estado == \"abierta\" and .al_aprobar == \"pipeline:video-producir\"'"
+cp "$D/verificacion-guion.md" "$T/verif.bak"; printf 'Falta enseñar el plazo.\nVEREDICTO: CAMBIOS\n' > "$D/verificacion-guion.md"
+si "si la verificación del guion sigue pidiendo cambios, es un aviso grave" "python3 $P/hseo_revision.py revisar web $EID decision | jq -e '.graves == 1'"
+cp "$T/verif.bak" "$D/verificacion-guion.md"
+si "con la verificación aprobada no hay aviso grave" "python3 $P/hseo_revision.py revisar web $EID decision | jq -e '.graves == 0'"
 printf '=== TOMA 1 · Presentación · completa ===\n>> Rótulo de título\nHola, y bienvenidos.\nVamos a diseñar BIEN un servidor MCP.\n\n>> teclear: npm run prueba\nEmpecemos.\n(( reiniciar antes ))\n\n=== TOMA 2 · Cierre · completa ===\nNos vemos allí.\n' > "$D/guion.txt"
 python3 - "$GID" <<PY && ok "aprobar el guion lanza el paquete para grabar, que hereda el guion" || bad "aprobar el guion"
 import importlib.util, sys, os, json

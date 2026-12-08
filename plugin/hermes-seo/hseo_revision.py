@@ -200,6 +200,20 @@ def _fechas(slug: str, eid: str, avisos: list) -> None:
                    "contenido no cambió de forma sustancial: quítalo salvo que el cambio lo merezca")
 
 
+def _decision(slug: str, d: Path, enc: dict, avisos: list) -> None:
+    """Puerta de decisión: si una etapa que revisa (la que tiene `si_cambios`) acabó pidiendo cambios y ya gastó su
+    vuelta automática, lo que se enseña no está listo: no se aprueba; se piden cambios o se descarta."""
+    try:
+        etapas = _cargar("hseo_pipelines").cargar(enc.get("pipeline") or "", slug).get("etapas") or []
+    except Exception:
+        return
+    for e in etapas:
+        f = d / str(e.get("salida") or "")
+        if e.get("si_cambios") and e.get("salida") and f.exists() and _veredicto(f) == "CAMBIOS":
+            _aviso(avisos, True, f"{e.get('id')}-cambios",
+                   f"La revisión ({e['salida']}) sigue pidiendo cambios obligatorios: pide cambios con ellos, no está para aprobar")
+
+
 def revisar(slug: str, eid: str | None, tipo: str) -> dict:
     avisos: list = []
     if eid:
@@ -208,6 +222,8 @@ def revisar(slug: str, eid: str | None, tipo: str) -> dict:
             _publicar(slug, d, avisos)
             _fechas(slug, eid, avisos)
         enc = E.leer(slug, eid)
+        if tipo == "decision":
+            _decision(slug, d, enc, avisos)
         if enc.get("saltadas"):
             _aviso(avisos, False, "etapas-saltadas",
                    "Se saltaron etapas por falta de configuración: " + ", ".join(s["id"] for s in enc["saltadas"]))
