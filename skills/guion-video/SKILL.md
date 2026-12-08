@@ -45,7 +45,7 @@ delante: tiene que entenderlo solo con lo que oye y lo que ve.
 
 ## Formato de `guion.txt`
 ```
-=== TOMA 1 · Presentación · completa ===
+=== TOMA 1 · Presentación · demo ===
 >> Rótulo de título: <nivel o serie> · <título de la pieza>
 Hola, y bienvenidos a …
 Esta es la primera lección, y en ella …
@@ -53,7 +53,7 @@ Esta es la primera lección, y en ella …
 >> Rótulo: <las partes del vídeo>
 Vamos a tomar seis decisiones …
 
-=== TOMA 2 · <etiqueta del bloque> · completa ===
+=== TOMA 2 · <etiqueta del bloque> · demo ===
 >> Abre src/tools.ts, sin el panel del cliente de IA
 Este es el archivo donde …
 >> teclear: npm run definiciones
@@ -63,9 +63,11 @@ Este es el archivo donde …
 - `>> acción`: lo que pasa en pantalla justo después de la frase anterior (o al empezar, si va la primera).
   `>> teclear: …` para lo que se escribe en la terminal o en el cliente de IA, literal.
 - `(( … ))`: notas para quien graba (estado que hay que preparar, qué no debe verse). La voz no las lee.
+  Cada nota en UNA línea que empieza por `((` y acaba en `))`; si necesitas varias, una línea por nota.
+- El plano de la cabecera es `demo` (pantalla en la que pasan cosas) o `pantalla` (pantalla quieta); ningún otro.
 - Las etiquetas de tomas del mismo bloque se repiten con «(1/3)», «(2/3)»: de ahí salen los capítulos.
 - Siglas y nombres raros: escríbelos como deben sonar solo si la voz los leería mal; apunta cada caso al final del
-  fichero en un bloque `(( pronunciación: … ))`.
+  fichero, una línea `(( pronunciación: … ))` por caso.
 
 ## Además del guion
 Escribe `guion-notas.md` con: palabras y duración estimada por toma y en total; el estado que necesita el ejemplo

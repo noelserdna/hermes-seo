@@ -4,7 +4,7 @@ El guion (guion.txt, formato de tomas) lo escribe y lo verifica la pipeline «vi
 pipeline «video-producir» prepara el paquete para quien graba. De ese paquete, aquí sale lo mecánico: el texto que dice
 la voz en cada toma (voz/toma-NN.txt), sin acciones ni notas, y el índice con sus medidas (voz/indice.json).
 
-  === TOMA 3 · Tools por tarea (1/3) · completa ===     cabecera: número · etiqueta · plano
+  === TOMA 3 · Tools por tarea (1/3) · demo ===     cabecera: número · etiqueta · plano
   >> Abre src/tools.ts                                   acción en pantalla (no se lee)
   >> teclear: npm run definiciones                       lo que se escribe (no se lee)
   (( reiniciar el servidor antes ))                      nota para quien graba (no se lee)
@@ -102,6 +102,34 @@ def tomas(texto: str) -> list:
     return out
 
 
+PLANOS = ("cámara", "camara", "pantalla", "demo")   # los que entiende quien monta
+
+
+def normalizar(texto: str) -> str:
+    """El guion tal como lo lee el programa que monta, sin tocar una sola frase: el plano de cada cabecera es uno de
+    los suyos (lo que no lo sea pasa a «demo», pantalla con acciones) y cada nota ocupa una línea «(( … ))»."""
+    out, dentro = [], False
+    for linea in texto.splitlines():
+        s = linea.strip()
+        m = CABECERA.match(s)
+        if dentro:
+            cierra = s.endswith("))")
+            cuerpo = s[:-2].strip() if cierra else s
+            if cuerpo:
+                out.append(f"(( {cuerpo} ))")
+            dentro = not cierra
+        elif s.startswith("((") and not s.endswith("))"):
+            dentro = True
+            cuerpo = s[2:].strip()
+            if cuerpo:
+                out.append(f"(( {cuerpo} ))")
+        elif m and m.group(3).strip().lower() not in PLANOS:
+            out.append(f"=== TOMA {m.group(1)} · {m.group(2)} · demo ===")
+        else:
+            out.append(linea.rstrip())
+    return "\n".join(out) + "\n"
+
+
 def texto_voz(toma: dict, siglas: list) -> str:
     """Lo que se manda a la voz: un párrafo por pausa; el énfasis en mayúsculas pasa a minúsculas salvo las siglas."""
     fijas = {s.upper() for s in siglas}
@@ -116,7 +144,15 @@ def textos(slug: str, eid: str) -> dict:
     f = d / "guion.txt"
     if not f.is_file():
         raise Rechazo(f"El encargo {eid} no tiene guion.txt")
-    ts = tomas(f.read_text(errors="replace"))
+    crudo = f.read_text(errors="replace")
+    ts = tomas(crudo)
+    limpio = normalizar(crudo)
+    if limpio.strip() != crudo.strip():   # mismo guion, en la forma que lee quien monta; el aprobado se guarda
+        if [t["frases"] for t in tomas(limpio)] != [t["frases"] for t in ts]:
+            raise Rechazo("Al normalizar el guion cambian las frases: revísalo a mano")
+        (d / "guion-aprobado.txt").write_text(crudo)
+        f.write_text(limpio)
+        ts = tomas(limpio)
     siglas = [*SIGLAS, *(conf(cfg).get("siglas") or [])]   # las de la web se suman a las habituales
     voz = d / "voz"
     voz.mkdir(exist_ok=True)
