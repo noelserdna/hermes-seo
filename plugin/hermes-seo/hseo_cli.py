@@ -25,6 +25,7 @@ y lo ejecuta el notario.
     hseo retirar <cliente> <url>… [--motivo TEXTO]        (quitar páginas publicadas: le llega a la persona para decidir)
     hseo portada <cliente> <encargo> <imagen>             (pone la portada de un artículo nuevo; su puerta se revisa otra vez)
     hseo video textos <cliente> <encargo>                 (del guion aprobado, el texto de la voz de cada toma: voz/toma-NN.txt)
+    hseo video voz <cliente> <encargo> [--tomas 3,7]      (genera voz/toma-NN.mp3 con la voz de la web; lo ya hecho no se repite)
     hseo seguir <cliente> <encargo|puerta> "<qué hacer>"   (lo que harás cuando se cierre esa puerta: te llega un aviso)
     hseo seguimientos [<cliente>]                         (lo apuntado que aún espera a su puerta)
   Cambiar el sistema (con la aprobación de la persona)
@@ -300,7 +301,8 @@ def main(argv=None) -> int:
     x = sub.add_parser("propuesta"); x.add_argument("cliente"); x.add_argument("n", type=int)
     x = sub.add_parser("retirar"); x.add_argument("cliente"); x.add_argument("urls", nargs="+"); x.add_argument("--motivo", default="")
     x = sub.add_parser("portada"); x.add_argument("cliente"); x.add_argument("encargo"); x.add_argument("imagen")
-    x = sub.add_parser("video"); x.add_argument("accion", choices=["textos"]); x.add_argument("cliente"); x.add_argument("encargo")
+    x = sub.add_parser("video"); x.add_argument("accion", choices=["textos", "voz"]); x.add_argument("cliente"); x.add_argument("encargo")
+    x.add_argument("--tomas", default="", help="solo esas tomas, separadas por comas (voz)")
     x = sub.add_parser("seguir"); x.add_argument("cliente"); x.add_argument("objetivo"); x.add_argument("texto", nargs="+")
     sub.add_parser("seguimientos").add_argument("cliente", nargs="?")
     x = sub.add_parser("reintentar"); x.add_argument("cliente"); x.add_argument("encargo"); x.add_argument("etapa")
@@ -475,7 +477,11 @@ def main(argv=None) -> int:
             print(_cargar("hseo_publicacion").poner_portada(a.cliente, a.encargo, a.imagen))
         elif a.cmd == "video":
             V = _cargar("hseo_video")
-            print(V.resumen(V.textos(a.cliente, a.encargo)))
+            if a.accion == "voz":
+                r = V.audios(a.cliente, a.encargo, [int(n) for n in a.tomas.split(",") if n.strip()] or None)
+                print(f"🎙 Voz: {len(r['generadas'])} toma(s) generadas ({r['caracteres']} caracteres) · {len(r['ya_estaban'])} ya estaban")
+            else:
+                print(V.resumen(V.textos(a.cliente, a.encargo)))
         elif a.cmd == "propuesta":
             print(_cargar("hseo_parte").ejecutar_propuesta(a.cliente, a.n, quien()))
         elif a.cmd == "vueltas":

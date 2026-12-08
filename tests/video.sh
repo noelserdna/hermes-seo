@@ -47,6 +47,13 @@ si "el énfasis en mayúsculas pasa a minúsculas, las siglas no, y la línea en
 si "el índice guarda frases, acciones ancladas a su frase y medidas" "jq -e '.tomas == 2 and .detalle[0].acciones[1].tras_frase == \"Vamos a diseñar BIEN un servidor MCP.\" and .detalle[0].acciones[0].tras_frase == null and .detalle[0].notas == [\"reiniciar antes\"] and .detalle[1].audio == \"voz/toma-02.mp3\"' $D2/voz/indice.json"
 si "el paquete acaba sin puerta: queda hecho" "echo '$r' | jq -e '.outcome == \"done\" and (has(\"puerta\")|not)' && jq -e '.estado == \"hecho\"' $D2/encargo.json"
 si "hseo video textos se puede repetir a mano" "python3 $P/hseo_cli.py video textos web $E2 | grep -q '2 tomas'"
+no "sin voz configurada, hseo video voz lo dice" "python3 $P/hseo_cli.py video voz web $E2"
+no "la voz exige perfil, servidor y dirección https" "$C config web capacidades.video.voz '{\"perfil\":\"seo-voz\"}'"
+$C config web capacidades.video.voz '{"perfil":"seo-voz","servidor":"voces","url":"https://voz.example/mcp","args":{"voiceId":1}}' >/dev/null
+si "con voz: un audio por toma" "HSEO_VOZ_FALSA=1 python3 $P/hseo_cli.py video voz web $E2 | grep -q '2 toma(s) generadas' && [ -s $D2/voz/toma-01.mp3 ] && [ -s $D2/voz/toma-02.mp3 ]"
+si "repetir no vuelve a generar lo que ya está con el mismo texto" "HSEO_VOZ_FALSA=1 python3 $P/hseo_cli.py video voz web $E2 | grep -q '0 toma(s) generadas.*2 ya estaban'"
+echo 'Otro cierre.' > "$D2/voz/toma-02.txt"
+si "si cambia el texto de una toma, solo se regenera esa" "HSEO_VOZ_FALSA=1 python3 $P/hseo_cli.py video voz web $E2 | grep -q '1 toma(s) generadas.*1 ya estaban'"
 printf 'texto suelto\n' > "$D2/guion.txt"
 no "un guion sin tomas se rechaza" "python3 $P/hseo_cli.py video textos web $E2"
 exit $fail

@@ -143,7 +143,10 @@ def preparar(slug: str, d: Path, nombre: str) -> None:
     elif nombre == "citas":
         datos = _cargar("hseo_autoridad").citas(slug)
     elif nombre == "voz-textos":   # del guion aprobado: voz/toma-NN.txt y voz/indice.json (sin modelo)
-        _cargar("hseo_video").textos(slug, d.name)
+        V = _cargar("hseo_video")
+        V.textos(slug, d.name)
+        if V.conf_voz(C.leer(slug)):   # con la voz conectada, los audios salen aquí; si no, los pone quien graba
+            V.audios(slug, d.name)
         return
     elif nombre == "vigencia":   # escribe él mismo datos-vigencia.json (texto de hoy de la pieza y suministro)
         _cargar("hseo_vigencia").preparar(slug, d)

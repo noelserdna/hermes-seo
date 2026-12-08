@@ -131,3 +131,156 @@ def textos(slug: str, eid: str) -> dict:
 def resumen(r: dict) -> str:
     return (f"🎙 {r['tomas']} tomas · {r['palabras']} palabras · {r['caracteres']} caracteres · unos {r['minutos_estimados']} min"
             + "".join(f"\n⚠️ {a}" for a in r["avisos"]))
+
+
+# ── la voz (capacidades.video.voz) ──────────────────────────────────────────────────────────────────────────────────
+# {"perfil": "seo-voz", "servidor": "artlist", "url": "https://…/mcp", "generar": "generate_voiceover",
+#  "estado": "get_generation_status", "args": {…lo fijo de cada llamada: la voz, sus ajustes, la carpeta…}}
+# El servicio de voz es un servidor MCP conectado a un perfil de Hermes (`hermes -p <perfil> mcp add <servidor> …`):
+# de ahí sale el permiso, que renueva Hermes. Una llamada por toma; lo ya generado con el mismo texto no se repite
+# (voz/audios.json), así que reintentar no gasta dos veces.
+def conf_voz(cfg: dict) -> dict:
+    v = conf(cfg).get("voz")
+    return v if isinstance(v, dict) else {}
+
+
+def _token_voz(v: dict) -> str:
+    import os
+    import shutil
+    import subprocess
+    import time
+    base = Path.home() / ".hermes"
+    f = (base if v["perfil"] == "default" else base / "profiles" / v["perfil"]) / "mcp-tokens" / f"{v['servidor']}.json"
+    reconectar = f"hay que reconectar la voz: hermes -p {v['perfil']} mcp login {v['servidor']}"
+    if not f.exists():
+        raise Rechazo(f"No hay permiso del servicio de voz ({reconectar})")
+    d = json.loads(f.read_text())
+    if d.get("expires_at", 0) < time.time() + 300:
+        try:
+            subprocess.run([os.environ.get("HERMES_BIN") or shutil.which("hermes") or str(Path.home() / ".local" / "bin" / "hermes"), "-p", v["perfil"], "mcp", "test", v["servidor"]],
+                           capture_output=True, timeout=180)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        d = json.loads(f.read_text())
+        if d.get("expires_at", 0) < time.time() + 60:
+            raise Rechazo(f"El permiso del servicio de voz ha caducado ({reconectar})")
+    return d["access_token"]
+
+
+class _Voz:
+    """Cliente mínimo del servidor MCP de voz (HTTP con respuesta JSON o SSE)."""
+
+    def __init__(self, v: dict):
+        self.v, self.sid, self.n, self.token = v, None, 0, _token_voz(v)
+        self.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                "clientInfo": {"name": "hermes-seo-voz", "version": "0.1"}})
+        self.rpc("notifications/initialized", aviso=True)
+
+    def rpc(self, metodo: str, params: dict | None = None, aviso: bool = False) -> dict:
+        import urllib.request
+        cuerpo = {"jsonrpc": "2.0", "method": metodo, "params": params or {}}
+        if not aviso:
+            self.n += 1
+            cuerpo["id"] = self.n
+        cab = {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json",
+               "Accept": "application/json, text/event-stream", "User-Agent": "hermes-seo-voz/0.1",
+               "MCP-Protocol-Version": "2025-06-18"}
+        if self.sid:
+            cab["Mcp-Session-Id"] = self.sid
+        with urllib.request.urlopen(urllib.request.Request(self.v["url"], json.dumps(cuerpo).encode(), cab), timeout=120) as r:
+            texto = r.read().decode("utf-8", "replace")
+            self.sid = r.headers.get("Mcp-Session-Id") or self.sid
+        if aviso or not texto.strip():
+            return {}
+        if "data:" in texto and not texto.lstrip().startswith("{"):
+            texto = [x[5:] for x in texto.splitlines() if x.startswith("data:")][-1]
+        d = json.loads(texto)
+        if d.get("error"):
+            raise Rechazo(f"El servicio de voz respondió con un error: {str(d['error'])[:200]}")
+        return d.get("result") or {}
+
+    def llamar(self, herramienta: str, args: dict) -> dict:
+        r = self.rpc("tools/call", {"name": herramienta, "arguments": args})
+        texto = "".join(c.get("text", "") for c in r.get("content") or [] if c.get("type") == "text")
+        if r.get("isError"):
+            raise Rechazo(f"El servicio de voz no pudo con «{herramienta}»: {texto[:300]}")
+        if isinstance(r.get("structuredContent"), dict):
+            return r["structuredContent"]
+        try:
+            return json.loads(texto)
+        except ValueError:
+            return {"texto": texto}
+
+
+def _busca(d, clave: str):
+    """El primer valor de esa clave en cualquier nivel de la respuesta (los servicios anidan a su manera)."""
+    if isinstance(d, dict):
+        if d.get(clave):
+            return d[clave]
+        d = list(d.values())
+    if isinstance(d, list):
+        for x in d:
+            r = _busca(x, clave)
+            if r:
+                return r
+    return None
+
+
+def _generar(cli, v: dict, texto: str, tope_s: int = 600) -> bytes:
+    import time
+    import urllib.request
+    r = cli.llamar(v.get("generar") or "generate_voiceover", {**(v.get("args") or {}), "text": texto})
+    gid = _busca(r, "generationId")
+    if not gid:
+        raise Rechazo(f"El servicio de voz no devolvió un identificador: {json.dumps(r, ensure_ascii=False)[:300]}")
+    fin = time.time() + tope_s
+    while True:
+        url = _busca(r, "assetUrl") or _busca(r, "url")
+        estado = str(_busca(r, "status") or "").lower()
+        if url and estado not in ("queued", "pending", "processing", "running"):
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "hermes-seo-voz/0.1"}), timeout=120) as f:
+                return f.read()
+        if estado in ("failed", "error", "canceled", "cancelled", "moderated"):
+            raise Rechazo(f"El servicio de voz falló al generar ({estado}): {json.dumps(r, ensure_ascii=False)[:300]}")
+        if time.time() > fin:
+            raise Rechazo("El servicio de voz no terminó a tiempo")
+        time.sleep(float(__import__("os").environ.get("HSEO_VOZ_ESPERA", "6")))
+        r = cli.llamar(v.get("estado") or "get_generation_status", {"generationId": gid})
+
+
+def audios(slug: str, eid: str, solo: list | None = None) -> dict:
+    """Genera voz/toma-NN.mp3 de cada toma (o de las de `solo`) con la voz de la web. Lo ya hecho no se repite."""
+    import hashlib
+    import os
+    cfg = C.leer(slug)
+    v = conf_voz(cfg)
+    if not v:
+        raise Rechazo(f"{cfg['nombre']} no tiene la voz configurada (capacidades.video.voz)")
+    d = E.carpeta(slug, eid)
+    ind = B.leer(d / "voz" / "indice.json")
+    if not ind:
+        raise Rechazo("Antes hay que cortar el guion por tomas (hseo video textos)")
+    reg_f = d / "voz" / "audios.json"
+    reg = B.leer(reg_f) or {}
+    cli, hechas, ya = None, [], []
+    for t in ind["detalle"]:
+        if solo and t["n"] not in solo:
+            continue
+        texto = (d / t["texto"]).read_text().strip()
+        huella = hashlib.sha256((texto + json.dumps(v.get("args") or {}, sort_keys=True)).encode()).hexdigest()[:16]
+        mp3 = d / t["audio"]
+        if mp3.is_file() and mp3.stat().st_size > 0 and reg.get(str(t["n"])) == huella:
+            ya.append(t["n"])
+            continue
+        if os.environ.get("HSEO_VOZ_FALSA"):   # pruebas: sin servicio
+            datos = b"ID3" + texto.encode()[:64]
+        else:
+            cli = cli or _Voz(v)
+            datos = _generar(cli, v, texto)
+        if len(datos) < 3:
+            raise Rechazo(f"El audio de la toma {t['n']} llegó vacío")
+        mp3.write_bytes(datos)
+        reg[str(t["n"])] = huella
+        reg_f.write_text(json.dumps(reg, indent=1) + "\n")   # tras cada toma: si se corta, no se paga dos veces
+        hechas.append(t["n"])
+    return {"generadas": hechas, "ya_estaban": ya, "caracteres": sum(x["caracteres"] for x in ind["detalle"] if x["n"] in hechas)}

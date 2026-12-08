@@ -306,6 +306,10 @@ solo si `vigencia.json` trae `recomendaciones > 0`. Se activa con `crons.vigenci
   `paquete` (skill `paquete-video`) deja `video.json`, `tomas.json`, `entorno.json` y `paquete.md`, con los nombres
   que acordó Claqueta el 08-12 (su referencia será `docs/PAQUETE.md` de Claqueta; ella genera la hoja de montaje con
   `claqueta-encargo importar`). La entrega vuelve con `entrega.json` (`estado` ok|revisar|fallo y `ficheros`). Acaba sin puerta.
-- Falta (segundo tramo): generar la voz desde el servidor (hay que conectar el MCP de voz a Hermes), llevar el paquete
+- Voz (08-12): `capacidades.video.voz` = `{perfil, servidor, url, generar, estado, args}`. El servicio de voz es un
+  MCP conectado a un perfil de Hermes (`seo-voz`, que no hace etapas); `hseo video voz <web> <encargo> [--tomas]` y el
+  paso previo de `paquete` generan `voz/toma-NN.mp3`, una llamada por toma. `voz/audios.json` evita pagar dos veces lo
+  ya generado con el mismo texto. Probado en vivo con Artlist desde el VPS.
+- Falta: llevar el paquete
   al ordenador que graba, recibir la entrega (MP4, subtítulos, capítulos) y la puerta de publicar el vídeo.
 - Pruebas: `tests/video.sh`.

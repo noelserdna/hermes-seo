@@ -160,6 +160,11 @@ def validar(cfg: dict) -> list:
                                 and all(isinstance(vid.get(k, []), list) for k in ("guias", "siglas"))):
         e.append("capacidades.video: {estilo: \"cómo son los vídeos de la web\", duracion, pantalla, marca, guias: [ficheros], siglas: [las que la voz no debe bajar a minúsculas]} "
                  "(vídeos prácticos con pantalla grabada y voz en off)")
+    voz = vid.get("voz") if isinstance(vid, dict) else None
+    if voz is not None and not (isinstance(voz, dict) and all(str(voz.get(k) or "").strip() for k in ("perfil", "servidor"))
+                                and str(voz.get("url", "")).startswith("https://") and isinstance(voz.get("args", {}), dict)):
+        e.append("capacidades.video.voz: {perfil, servidor, url: https://…/mcp, generar, estado, args: {…}} "
+                 "(el servidor MCP de voz conectado a ese perfil de Hermes)")
     guias = pub.get("guias")
     if guias is not None and not (isinstance(guias, list) and len(guias) <= 20
                                   and all(isinstance(x, str) and x.strip() for x in guias)):
