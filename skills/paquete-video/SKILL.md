@@ -25,7 +25,7 @@ Etapa de la pipeline `video-producir` de hermes-seo (perfil habitual: `seo-redac
 Los nombres de fichero y de campo son un contrato con el programa que monta: respétalos tal cual.
 
 1. **`video.json`**:
-   `{"video": "<nombre corto del vídeo, en minúsculas con guiones>", "titulo": "<título de la pieza>",
+   `{"video": "<nombre corto, en minúsculas con guiones: inicial del nivel y número de lección, y el tema; p. ej. a02-apis-externas>", "titulo": "<título de la pieza>",
    "nivel": "<nivel o serie, si la pieza lo tiene>", "leccion": <número, si lo tiene>, "idioma": "<el de la web>",
    "presentador": false, "marca": "<nombre corto de la web>", "web": true}`
 2. **`tomas.json`**: una lista con un objeto por toma y SOLO lo que el guion no dice:
@@ -37,7 +37,12 @@ Los nombres de fichero y de campo son un contrato con el programa que monta: res
    Nada de frases, acciones, palabras ni segundos: ya están en el guion y en la voz. Cada `en_frase` tiene que ser una
    línea del guion copiada letra a letra (compruébalo contra `voz/indice.json`).
 3. **`entorno.json`**: `{"entorno": {…}, "privacidad": {…}}`, cómo se deja listo el ejemplo en un ordenador limpio.
-   - `entorno.codigo`: `{"origen": "<.zip, repositorio o carpeta del ejemplo>", "tipo": "zip"|"repo"|"carpeta", "ref": "<rama o commit, si es repo>"}`
+   - `entorno.codigo`: el código viaja DENTRO del paquete, porque quien graba trabaja en otro ordenador. Si el ejemplo
+     es una carpeta o un .zip de este servidor, deja una copia en `codigo/<nombre>.zip` (con `zip -qr`, sin
+     `node_modules`, cachés ni ficheros de secretos como `.env`) y pon
+     `{"tipo": "zip", "origen": "codigo/<nombre>.zip"}`, ruta relativa al paquete. Solo si es un repositorio público:
+     `{"tipo": "repo", "origen": "<url>", "ref": "<rama o commit>"}`. Nunca una ruta absoluta de este servidor. Di en
+     `notas` en qué carpeta queda la raíz del proyecto al descomprimir.
    - `entorno.preparar`: órdenes, en orden, que dejan el proyecto listo (al menos una).
    - `entorno.reiniciar`: órdenes para volver al estado de partida entre tomas.
    - `entorno.servidores`: `[{"nombre", "orden", "puerto", "listo": "<texto de su salida cuando ya responde>"}]`
