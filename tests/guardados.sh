@@ -91,4 +91,26 @@ si "pendientes ofrece los temas ya usados" "$H guardados pendientes | jq -e '.te
 si "sin Claude Code lo dice y sale con 3" "CLAUDE_BIN=/no/hay PATH=/usr/bin:/bin HOME=$T/vacia python3 $K; test \$? -eq 3"
 si "reabrir devuelve a pendientes lo de un uso" "$H guardados reabrir referencia | grep -q 'vuelven a pendientes' && $H guardados pendientes | jq -e '.quedan >= 4'"
 si "y el brief de la web se queda sin ellos" "! grep -q 'tema uno' $B1"
+# hilos completos y enlaces reales
+$H guardados clasificar "$T/c.json" >/dev/null
+si "sin-hilo pide solo lo útil" "$H guardados sin-hilo | jq -e '([.[].id] | index(\"x1111111111\") != null) and ([.[].id] | index(\"x2222222222\") == null)'"
+echo '[{"url":"https://x.com/ana/status/1111111111","texto":"Uno.\n\nDos, con todo el detalle del hilo.","tuits":2,"enlaces":["https://t.co/abc123","https://ejemplo.com/a"]},{"id":"x3333333333","texto":""},{"id":"x77","texto":"ajeno"}]' > "$T/h.json"
+OUT=$($H guardados hilos "$T/h.json"); echo "$OUT" | jq -e '.guardados == 1 and .vacios == 1 and .ajenos == 1' >/dev/null && ok "guarda el hilo, y lo vacío se volverá a pedir" || bad "hilos ($OUT)"
+si "lo que ya tiene hilo no se pide otra vez" "$H guardados sin-hilo | jq -e '[.[].id] | index(\"x1111111111\") == null'"
+si "texto <id> da el hilo entero" "$H guardados texto x1111111111 | grep -q 'todo el detalle del hilo'"
+si "el brief avisa de que es un hilo" "grep -q 'hilo de 2 tuits' $B1"
+python3 - "$T" <<'PY' &
+import http.server, sys
+class S(http.server.BaseHTTPRequestHandler):
+    def do_HEAD(self):
+        self.send_response(301); self.send_header("Location", "https://destino.example/guia" if "abc123" in self.path else ""); self.end_headers()
+    def log_message(self, *a): pass
+s = http.server.HTTPServer(("127.0.0.1", 0), S)
+open(sys.argv[1] + "/puerto", "w").write(str(s.server_address[1]))
+s.serve_forever()
+PY
+SRV=$!; for i in 1 2 3 4 5 6 7 8 9 10; do test -s "$T/puerto" && break; sleep 0.2; done
+OUT=$(HSEO_URL_TCO="http://127.0.0.1:$(cat $T/puerto)/" HSEO_SIN_PAUSAS=1 $H guardados enlaces); { kill $SRV; wait $SRV; } 2>/dev/null
+echo "$OUT" | jq -e '.resueltos == 1' >/dev/null && ok "resuelve el enlace acortado" || bad "enlaces ($OUT)"
+si "y el brief enseña el destino real" "grep -q 'destino.example/guia' $B1 && ! grep -q 't.co/abc123' $B1"
 exit $fail

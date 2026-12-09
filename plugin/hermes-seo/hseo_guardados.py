@@ -19,13 +19,22 @@ Cada vez que se clasifica se reescribe `clientes/<web>/briefs/guardados.md`, que
   hseo_guardados.py ver [<web>|nuevas|nada]               → lo clasificado, por tema (sin web: el resumen de todo)
   hseo_guardados.py usado <id> <encargo>                  → apunta que ese guardado ya dio una pieza
   hseo_guardados.py reabrir <uso>                         → lo clasificado con ese uso vuelve a pendientes
+  hseo_guardados.py sin-hilo [--n 200]                    → [{id, url, autor}] de lo útil que aún no tiene su hilo entero
+  hseo_guardados.py hilos <fichero.json>                  → guarda [{id|url, texto, enlaces, tuits}]: el hilo completo
+  hseo_guardados.py enlaces [--n 300]                     → resuelve los enlaces acortados (t.co) a su destino real
+
+Lo que vale de un guardado es el texto y los enlaces, no las imágenes. En la lista de guardados X corta los textos
+largos y solo enseña un tuit: el hilo entero y sus enlaces se leen después, uno a uno y despacio, solo de lo que se ha
+clasificado como útil (`sin-hilo` → `herramientas/x-guardados.js` → `hilos`).
 """
 from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import sys
+import time
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
@@ -50,6 +59,7 @@ QUE_ES = {"articulo": "da para una pieza nueva", "actualizacion": "sirve para po
           "referencia": "dato o fuente para citar", "web-nueva": "no encaja en ninguna web de hoy, pero es de un área con interés: se archiva por área",
           "nada": "no sirve para contenido"}
 MAX_TEXTO = 4000
+MAX_HILO = 30000
 
 
 def _carpeta() -> Path:
@@ -103,6 +113,124 @@ def usados() -> dict:
     return out
 
 
+def hilos() -> dict:
+    """{id: hilo completo}: el texto de todos los tuits del autor en ese hilo y sus enlaces."""
+    out = {}
+    for r in _jsonl(_carpeta() / "hilos.jsonl"):
+        if r.get("id"):
+            out[r["id"]] = r
+    return out
+
+
+def _mapa_enlaces() -> dict:
+    return B.leer(_carpeta() / "enlaces.json", {}) or {}
+
+
+def _acortado(url: str) -> bool:
+    return bool(re.match(r"https?://t\.co/\w+", str(url)))
+
+
+def enlaces_de(g: dict, hs: dict | None = None, mapa: dict | None = None) -> list:
+    """Enlaces del guardado y de su hilo, ya con su destino real cuando se ha podido resolver; sin repetir."""
+    hs = hilos() if hs is None else hs
+    mapa = _mapa_enlaces() if mapa is None else mapa
+    out = []
+    for e in list(g.get("enlaces") or []) + list((hs.get(g["id"]) or {}).get("enlaces") or []):
+        e = mapa.get(e, e)
+        if e and e not in out and not re.match(r"https?://(help\.)?(x|twitter)\.com/", e):
+            out.append(e)
+    return out
+
+
+def texto_de(g: dict, hs: dict | None = None) -> str:
+    hs = hilos() if hs is None else hs
+    return (hs.get(g["id"]) or {}).get("texto") or g.get("texto") or ""
+
+
+def sin_hilo(n: int = 200) -> list:
+    """Lo clasificado como útil que aún no tiene su hilo entero: es lo único que merece abrirse tuit a tuit."""
+    cl, hs = clasificados(), hilos()
+    return [{"id": g["id"], "url": g["url"], "autor": g.get("autor") or ""} for g in todos()
+            if g["id"] in cl and cl[g["id"]].get("uso") != "nada" and g["id"] not in hs][:n]
+
+
+def guardar_hilos(ruta: str) -> dict:
+    p = Path(ruta).expanduser()
+    if not p.is_file():
+        raise Rechazo(f"No encuentro el fichero {p}")
+    try:
+        filas = json.loads(p.read_text(encoding="utf-8-sig"))
+    except ValueError as e:
+        raise Rechazo(f"{p.name} no es JSON válido: {e}")
+    if not isinstance(filas, list):
+        raise Rechazo("Espero una lista: [{id o url, texto, enlaces, tuits}]")
+    conocidos = {g["id"] for g in todos()}
+    guardados_, ajenos, vacios = 0, 0, 0
+    with B.cerrojo("guardados"):
+        for f in filas:
+            if not isinstance(f, dict):
+                continue
+            gid = str(f.get("id") or "") or (_id(f["url"]) if f.get("url") else "")
+            if gid not in conocidos:
+                ajenos += 1
+                continue
+            texto = str(f.get("texto") or "").strip()
+            if not texto:
+                vacios += 1   # no se pudo leer (borrado, protegido o límite): se volverá a pedir
+                continue
+            B.anotar(_carpeta() / "hilos.jsonl", {
+                "id": gid, "texto": texto[:MAX_HILO], "tuits": int(f.get("tuits") or 1),
+                "enlaces": [str(e) for e in (f.get("enlaces") or []) if str(e).startswith("http")][:30], "ts": B.ahora()})
+            guardados_ += 1
+    for w in C.listar():
+        if (C.carpeta(w) / "briefs" / "guardados.md").is_file():
+            escribir_brief(w)
+    return {"guardados": guardados_, "vacios": vacios, "ajenos": ajenos, "quedan": len(sin_hilo(100000))}
+
+
+def resolver_enlaces(n: int = 300) -> dict:
+    """Los enlaces de X van acortados (t.co): se piden sin seguir la redirección para saber adónde llevan."""
+    import urllib.error
+    import urllib.request
+
+    class _NoSeguir(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+
+    abrir = urllib.request.build_opener(_NoSeguir)
+    mapa = _mapa_enlaces()
+    hs = hilos()
+    pendientes_ = []
+    for g in todos():
+        for e in list(g.get("enlaces") or []) + list((hs.get(g["id"]) or {}).get("enlaces") or []):
+            if _acortado(e) and e not in mapa and e not in pendientes_:
+                pendientes_.append(e)
+    hechos = fallos = 0
+    base = os.environ.get("HSEO_URL_TCO", "")
+    for e in pendientes_[:n]:
+        destino = ""
+        try:
+            pet = urllib.request.Request(base + e.split("/")[-1] if base else e, method="HEAD",
+                                         headers={"User-Agent": "curl/8"})
+            abrir.open(pet, timeout=10)
+        except urllib.error.HTTPError as err:
+            destino = err.headers.get("Location") or ""
+        except Exception:
+            destino = ""
+        if destino.startswith("http"):
+            mapa[e] = destino[:500]
+            hechos += 1
+        else:
+            fallos += 1
+        if not os.environ.get("HSEO_SIN_PAUSAS"):
+            time.sleep(0.3)
+    B.escribir(_carpeta() / "enlaces.json", mapa)
+    for w in C.listar():
+        if (C.carpeta(w) / "briefs" / "guardados.md").is_file():
+            escribir_brief(w)
+    return {"resueltos": hechos, "sin_resolver": fallos, "quedan": max(0, len(pendientes_) - n)}
+
+
 def importar(ruta: str, origen: str = "x") -> dict:
     p = Path(ruta).expanduser()
     if not p.is_file():
@@ -154,6 +282,7 @@ def _webs() -> list:
 def pendientes(n: int = 40) -> dict:
     hechos = clasificados()
     faltan = [g for g in todos() if g["id"] not in hechos]
+    hs, mapa = hilos(), _mapa_enlaces()
     temas = {}
     for c in hechos.values():   # los temas que ya existen, para no abrir uno nuevo por cada forma de decir lo mismo
         for w in c.get("webs") or []:
@@ -161,7 +290,8 @@ def pendientes(n: int = 40) -> dict:
                 temas[w].append(c["tema"])
     areas = sorted({c["web_nueva"] for c in hechos.values() if c.get("uso") == "web-nueva" and c.get("web_nueva")})
     return {"webs": _webs(), "usos": QUE_ES, "temas_ya_usados": temas, "areas_sin_web_ya_usadas": areas, "quedan": len(faltan),
-            "pendientes": [{k: g.get(k) for k in ("id", "url", "autor", "fecha", "texto", "enlaces")} for g in faltan[:n]],
+            "pendientes": [{"id": g["id"], "url": g["url"], "autor": g.get("autor"), "fecha": g.get("fecha"),
+                            "texto": texto_de(g, hs)[:6000], "enlaces": enlaces_de(g, hs, mapa)} for g in faltan[:n]],
             "como": "Devuelve una lista [{id, webs: [nombres cortos; vacío si a ninguna], tema: 2-5 palabras, uso, "
                     "nota: una frase de por qué sirve, web_nueva: área general a la que pertenece (solo con uso web-nueva)}] "
                     "y pásala a «clasificar». Un guardado puede ir a varias webs. Lo personal o lo que no da para "
@@ -235,12 +365,13 @@ def reabrir(uso: str) -> int:
 
 def de_web(slug: str) -> list:
     """Guardados clasificados para una web, con su clasificación y si ya dieron una pieza."""
-    cl, us = clasificados(), usados()
+    cl, us, hs, mapa = clasificados(), usados(), hilos(), _mapa_enlaces()
     out = []
     for g in todos():
         c = cl.get(g["id"])
         if c and slug in (c.get("webs") or []) and c.get("uso") != "nada":
-            out.append({**g, **{k: c.get(k) for k in ("tema", "uso", "nota")}, "usado_en": us.get(g["id"], [])})
+            out.append({**g, **{k: c.get(k) for k in ("tema", "uso", "nota")}, "usado_en": us.get(g["id"], []),
+                        "enlaces": enlaces_de(g, hs, mapa), "tuits": (hs.get(g["id"]) or {}).get("tuits", 0)})
     return out
 
 
@@ -253,7 +384,9 @@ def _por_tema(filas: list) -> dict:
 
 def _linea(f: dict) -> str:
     texto = re.sub(r"\s+", " ", f.get("texto") or "")[:220]
-    extra = f" · enlaces: {', '.join(f['enlaces'][:3])}" if f.get("enlaces") else ""
+    extra = f" · enlaces: {', '.join(f['enlaces'][:5])}" if f.get("enlaces") else ""
+    if (f.get("tuits") or 0) > 1:
+        extra += f" · hilo de {f['tuits']} tuits (texto entero: hseo guardados texto {f['id']})"
     usado = f" · ya usado en {', '.join(x for x in f['usado_en'] if x)}" if f.get("usado_en") else ""
     return (f"- [{f.get('uso')}] {f.get('nota') or texto} — {f.get('autor') or 'sin autor'}"
             f"{' (' + f['fecha'][:10] + ')' if f.get('fecha') else ''} · {f.get('url')}{extra}{usado}")
@@ -276,6 +409,20 @@ def escribir_brief(slug: str) -> Path:
         lineas.append("Aún no hay ninguno.")
     p.write_text("\n".join(lineas).rstrip() + "\n", encoding="utf-8")
     return p
+
+
+def texto(gid: str) -> str:
+    """Un guardado entero: el hilo completo si se leyó, sus enlaces ya resueltos y cómo se clasificó."""
+    g = next((x for x in todos() if x["id"] == gid), None)
+    if not g:
+        raise Rechazo(f"No hay ningún guardado «{gid}»")
+    c = clasificados().get(gid) or {}
+    h = hilos().get(gid) or {}
+    cab = [f"{g.get('autor') or 'sin autor'} · {g.get('fecha', '')[:10]} · {g['url']}",
+           f"Clasificado: {c.get('uso', 'sin clasificar')} · {', '.join(c.get('webs') or []) or c.get('web_nueva') or '—'} · {c.get('tema', '')}",
+           f"Hilo de {h['tuits']} tuits" if h else "Solo el tuit guardado (el hilo no se ha leído)", ""]
+    enl = enlaces_de(g)
+    return "\n".join(cab) + texto_de(g) + ("\n\nEnlaces:\n" + "\n".join(f"- {e}" for e in enl) if enl else "")
 
 
 def usado(gid: str, encargo: str) -> str:
@@ -308,7 +455,9 @@ def ver(que: str = "") -> str:
         return "\n".join(lineas)
     if que in ("nuevas", "nada"):
         uso = "web-nueva" if que == "nuevas" else "nada"
-        filas = [{**g, **cl[g["id"]], "usado_en": []} for g in tod if g["id"] in cl and cl[g["id"]].get("uso") == uso]
+        hs, mapa = hilos(), _mapa_enlaces()
+        filas = [{**g, **cl[g["id"]], "usado_en": [], "enlaces": enlaces_de(g, hs, mapa),
+                  "tuits": (hs.get(g["id"]) or {}).get("tuits", 0)} for g in tod if g["id"] in cl and cl[g["id"]].get("uso") == uso]
         if que == "nuevas":
             for f in filas:
                 f["tema"] = f.get("web_nueva") or f.get("tema")
@@ -336,6 +485,16 @@ def main(argv=None) -> int:
             print(json.dumps(pendientes(n), ensure_ascii=False, indent=1))
         elif a[:1] == ["clasificar"] and len(a) >= 2:
             print(json.dumps(clasificar(a[1]), ensure_ascii=False))
+        elif a[:1] == ["sin-hilo"]:
+            n = int(a[a.index("--n") + 1]) if "--n" in a else 200
+            print(json.dumps(sin_hilo(n), ensure_ascii=False))
+        elif a[:1] == ["hilos"] and len(a) >= 2:
+            print(json.dumps(guardar_hilos(a[1]), ensure_ascii=False))
+        elif a[:1] == ["enlaces"]:
+            n = int(a[a.index("--n") + 1]) if "--n" in a else 300
+            print(json.dumps(resolver_enlaces(n), ensure_ascii=False))
+        elif a[:1] == ["texto"] and len(a) == 2:
+            print(texto(a[1]))
         elif a[:1] == ["reabrir"] and len(a) == 2:
             print(f"↩️ {reabrir(a[1])} guardados vuelven a pendientes")
         elif a[:1] == ["usado"] and len(a) == 3:
