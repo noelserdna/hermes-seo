@@ -30,7 +30,10 @@ Etapa de una pipeline de hermes-seo (perfil habitual: `seo-investigador`).
    de Search Console que son preguntas, con impresiones, clics, posición y la página que sale). Una pregunta con
    impresiones y sin una página que la responda bien (posición > 10 o página que no trata eso) es la mejor candidata.
    Después, foros, Reddit, Hacker News y las preguntas del buscador.
-4. Si hay apuntes pendientes en la wiki o en `briefs/` del cliente, revísalos.
+4. Si hay apuntes pendientes en la wiki o en `briefs/` del cliente, revísalos. Entre ellos, `briefs/guardados.md`: lo
+   que la persona guardó mientras leía, ya repartido por tema para esta web. Son pistas con ventaja (ya le interesaron),
+   no hechos: abre la fuente original y mide la demanda como con cualquier otra idea. Si una propuesta sale de un
+   guardado, pon su id o su URL en la propuesta; lo marcado «ya usado» no se propone otra vez.
 5. Para cada idea candidata: ¿la web ya lo tiene? (mapa temático), ¿hay demanda? (`demanda-bing`), ¿alguien lo cubre
    bien? Descarta lo que no tenga demanda ni ángulo.
 6. Escribe `radar.md`: novedades (5 líneas como mucho), **como mucho 3 propuestas** (búsqueda, demanda, página

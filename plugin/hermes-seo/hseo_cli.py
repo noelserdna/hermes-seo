@@ -38,6 +38,9 @@ y lo ejecuta el notario.
     hseo pausar <cliente|todo> · hseo reanudar <cliente|todo>
     hseo novedad recoger · hseo novedad proponer|descartar …   (estar al día: versiones y novedades filtradas)
     hseo mejora proponer <rama>                          (mejora del plugin: pruebas, límites y puerta)
+    hseo guardados importar <fichero.json> · pendientes [--n 40] · clasificar <fichero.json> · ver [<cliente>|nuevas|nada] · usado <id> <encargo>
+                                                         (lo que la persona guarda en X, repartido por web y tema;
+                                                          cada web lo recibe en briefs/guardados.md, que lee el radar)
     hseo cuaderno apuntar                                (cuaderno del método: cifras de la semana, sin modelo)
     hseo ia resumen <cliente>                            (visibilidad en IA: cita y mención por motor, sin modelo)
     hseo ia google <cliente> [importar <export.zip> [--desde F --hasta F]]   (la IA de Google según Search Console:
@@ -278,6 +281,8 @@ def main(argv=None) -> int:
     sub.add_parser("cuaderno").add_argument("accion", choices=("apuntar",))
     x = sub.add_parser("novedad"); x.add_argument("accion", choices=("recoger", "proponer", "descartar")); x.add_argument("args", nargs="*")
     x = sub.add_parser("mejora"); x.add_argument("accion", choices=("proponer",)); x.add_argument("rama")
+    x = sub.add_parser("guardados"); x.add_argument("accion", choices=("importar", "pendientes", "clasificar", "ver", "usado")); x.add_argument("args", nargs="*")
+    x.add_argument("--n"); x.add_argument("--origen")
     x = sub.add_parser("ia"); x.add_argument("accion", choices=("resumen", "google")); x.add_argument("cliente")
     x.add_argument("args", nargs="*"); x.add_argument("--desde"); x.add_argument("--hasta")   # ia google … importar <fichero>…
     x = sub.add_parser("vigencia"); x.add_argument("accion", choices=("dia", "inventario", "suministro", "elegir")); x.add_argument("cliente")
@@ -373,6 +378,9 @@ def main(argv=None) -> int:
                 print(N.descartar(*a.args))
             else:
                 raise Rechazo('uso: hseo novedad proponer "<título>" "<qué aporta>" "<riesgo>" · hseo novedad descartar "<título>" "<por qué>"')
+        elif a.cmd == "guardados":
+            sys.exit(_cargar("hseo_guardados").main([a.accion] + a.args + (["--n", a.n] if a.n else [])
+                                                    + (["--origen", a.origen] if a.origen else [])))
         elif a.cmd == "mejora":
             print(_cargar("hseo_mejoras").proponer(a.rama))
         elif a.cmd == "cuaderno":
