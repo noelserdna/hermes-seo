@@ -16,6 +16,10 @@ Scripts de solo lectura (no publican ni escriben en ninguna web). Todos piden `-
 | `guardar-gsc` · copia diaria de Search Console por un servidor MCP (`capacidades.busqueda.gsc_mcp`) | token OAuth del perfil de Hermes (`gsc_perfil`) | `datos/gsc/AAAA-MM-DD.json` |
 | `bots-ia` · bots de IA y buscadores por User-Agent (Cloudflare) | `CLOUDFLARE_ANALYTICS_TOKEN` | `datos/bots/AAAA-MM-DD.md` |
 
+De la cartera (sin `--cliente`): `clasificar-guardados` reparte por web y tema, con Claude Code y por tandas, lo que
+la persona guarda en X y aún no está clasificado (`hseo guardados`); `x-guardados.js` es lo que se ejecuta en la pestaña
+de guardados de su navegador para recogerlos, sin contraseñas ni cookies.
+
 Las preguntas de decisión van en `clientes/<slug>/preguntas-decision.md` (líneas «1. …»). Cada herramienta explica
 sus opciones con `--help`. Para las pruebas, `HSEO_URL_BING`, `HSEO_URL_BRAVE`, `HSEO_URL_OPENAI`, `HSEO_URL_CF` y
 `HSEO_GSC_MCP` cambian la dirección de cada API, y `HSEO_SIN_PAUSAS=1` quita las esperas (`tests/herramientas.sh`).

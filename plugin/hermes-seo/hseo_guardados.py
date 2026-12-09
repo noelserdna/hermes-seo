@@ -153,7 +153,12 @@ def _webs() -> list:
 def pendientes(n: int = 40) -> dict:
     hechos = clasificados()
     faltan = [g for g in todos() if g["id"] not in hechos]
-    return {"webs": _webs(), "usos": QUE_ES, "quedan": len(faltan),
+    temas = {}
+    for c in hechos.values():   # los temas que ya existen, para no abrir uno nuevo por cada forma de decir lo mismo
+        for w in c.get("webs") or []:
+            if c.get("tema") and c["tema"] not in temas.setdefault(w, []):
+                temas[w].append(c["tema"])
+    return {"webs": _webs(), "usos": QUE_ES, "temas_ya_usados": temas, "quedan": len(faltan),
             "pendientes": [{k: g.get(k) for k in ("id", "url", "autor", "fecha", "texto", "enlaces")} for g in faltan[:n]],
             "como": "Devuelve una lista [{id, webs: [nombres cortos; vacío si a ninguna], tema: 2-5 palabras, uso, "
                     "nota: una frase de por qué sirve, web_nueva: tema de la web que pediría (solo con uso web-nueva)}] "
