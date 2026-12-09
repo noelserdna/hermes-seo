@@ -18,6 +18,7 @@ Cada vez que se clasifica se reescribe `clientes/<web>/briefs/guardados.md`, que
   hseo_guardados.py clasificar <fichero.json>             → aplica [{"id", "webs", "tema", "uso", "nota", "web_nueva"}]
   hseo_guardados.py ver [<web>|nuevas|nada]               → lo clasificado, por tema (sin web: el resumen de todo)
   hseo_guardados.py usado <id> <encargo>                  → apunta que ese guardado ya dio una pieza
+  hseo_guardados.py reabrir <uso>                         → lo clasificado con ese uso vuelve a pendientes
 """
 from __future__ import annotations
 
@@ -46,7 +47,7 @@ Rechazo = B.Rechazo
 
 USOS = ("articulo", "actualizacion", "referencia", "web-nueva", "nada")
 QUE_ES = {"articulo": "da para una pieza nueva", "actualizacion": "sirve para poner al día una pieza que ya existe",
-          "referencia": "dato o fuente para citar", "web-nueva": "idea para una web que aún no tenemos",
+          "referencia": "dato o fuente para citar", "web-nueva": "no encaja en ninguna web de hoy, pero es de un área con interés: se archiva por área",
           "nada": "no sirve para contenido"}
 MAX_TEXTO = 4000
 
@@ -158,10 +159,11 @@ def pendientes(n: int = 40) -> dict:
         for w in c.get("webs") or []:
             if c.get("tema") and c["tema"] not in temas.setdefault(w, []):
                 temas[w].append(c["tema"])
-    return {"webs": _webs(), "usos": QUE_ES, "temas_ya_usados": temas, "quedan": len(faltan),
+    areas = sorted({c["web_nueva"] for c in hechos.values() if c.get("uso") == "web-nueva" and c.get("web_nueva")})
+    return {"webs": _webs(), "usos": QUE_ES, "temas_ya_usados": temas, "areas_sin_web_ya_usadas": areas, "quedan": len(faltan),
             "pendientes": [{k: g.get(k) for k in ("id", "url", "autor", "fecha", "texto", "enlaces")} for g in faltan[:n]],
             "como": "Devuelve una lista [{id, webs: [nombres cortos; vacío si a ninguna], tema: 2-5 palabras, uso, "
-                    "nota: una frase de por qué sirve, web_nueva: tema de la web que pediría (solo con uso web-nueva)}] "
+                    "nota: una frase de por qué sirve, web_nueva: área general a la que pertenece (solo con uso web-nueva)}] "
                     "y pásala a «clasificar». Un guardado puede ir a varias webs. Lo personal o lo que no da para "
                     "contenido va con uso «nada». No inventes lo que el texto no dice."}
 
@@ -212,6 +214,23 @@ def clasificar(ruta: str, quien: str = "") -> dict:
     for w in sorted(set(tocadas) | perdidas):
         escribir_brief(w)
     return {"clasificados": len(buenas), "webs": tocadas, "quedan": pendientes(0)["quedan"]}
+
+
+def reabrir(uso: str) -> int:
+    """Devuelve a «pendientes» todo lo clasificado con ese uso (para repetirlo con un criterio mejor)."""
+    if uso not in USOS:
+        raise Rechazo(f"uso «{uso}» no vale ({', '.join(USOS)})")
+    with B.cerrojo("guardados"):
+        vigentes = clasificados()
+        fuera = {i for i, c in vigentes.items() if c.get("uso") == uso}
+        p = _carpeta() / "clasificados.jsonl"
+        if fuera:
+            p.write_text("".join(json.dumps(c, ensure_ascii=False) + "\n" for i, c in vigentes.items() if i not in fuera),
+                         encoding="utf-8")
+    for w in C.listar():
+        if (C.carpeta(w) / "briefs" / "guardados.md").is_file():
+            escribir_brief(w)
+    return len(fuera)
 
 
 def de_web(slug: str) -> list:
@@ -317,6 +336,8 @@ def main(argv=None) -> int:
             print(json.dumps(pendientes(n), ensure_ascii=False, indent=1))
         elif a[:1] == ["clasificar"] and len(a) >= 2:
             print(json.dumps(clasificar(a[1]), ensure_ascii=False))
+        elif a[:1] == ["reabrir"] and len(a) == 2:
+            print(f"↩️ {reabrir(a[1])} guardados vuelven a pendientes")
         elif a[:1] == ["usado"] and len(a) == 3:
             print(usado(a[1], a[2]))
         elif a[:1] == ["ver"]:

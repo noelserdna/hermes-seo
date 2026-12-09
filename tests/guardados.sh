@@ -89,4 +89,6 @@ rm -f "$T/modo"; OUT=$(CLAUDE_BIN="$T/claude" python3 "$K" --tanda 3 2>&1); echo
 si "lo que el modelo añade sin pedírselo no entra" "! grep -q colado $HERMES_SEO_HOME/guardados/clasificados.jsonl"
 si "pendientes ofrece los temas ya usados" "$H guardados pendientes | jq -e '.temas_ya_usados.web | index(\"tema uno\") != null'"
 si "sin Claude Code lo dice y sale con 3" "CLAUDE_BIN=/no/hay PATH=/usr/bin:/bin HOME=$T/vacia python3 $K; test \$? -eq 3"
+si "reabrir devuelve a pendientes lo de un uso" "$H guardados reabrir referencia | grep -q 'vuelven a pendientes' && $H guardados pendientes | jq -e '.quedan >= 4'"
+si "y el brief de la web se queda sin ellos" "! grep -q 'tema uno' $B1"
 exit $fail

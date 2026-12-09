@@ -38,7 +38,7 @@ y lo ejecuta el notario.
     hseo pausar <cliente|todo> · hseo reanudar <cliente|todo>
     hseo novedad recoger · hseo novedad proponer|descartar …   (estar al día: versiones y novedades filtradas)
     hseo mejora proponer <rama>                          (mejora del plugin: pruebas, límites y puerta)
-    hseo guardados importar <fichero.json> · pendientes [--n 40] · clasificar <fichero.json> · ver [<cliente>|nuevas|nada] · usado <id> <encargo>
+    hseo guardados importar <fichero.json> · pendientes [--n 40] · clasificar <fichero.json> · ver [<cliente>|nuevas|nada] · usado <id> <encargo> · reabrir <uso>
                                                          (lo que la persona guarda en X, repartido por web y tema;
                                                           cada web lo recibe en briefs/guardados.md, que lee el radar)
     hseo cuaderno apuntar                                (cuaderno del método: cifras de la semana, sin modelo)
@@ -281,7 +281,7 @@ def main(argv=None) -> int:
     sub.add_parser("cuaderno").add_argument("accion", choices=("apuntar",))
     x = sub.add_parser("novedad"); x.add_argument("accion", choices=("recoger", "proponer", "descartar")); x.add_argument("args", nargs="*")
     x = sub.add_parser("mejora"); x.add_argument("accion", choices=("proponer",)); x.add_argument("rama")
-    x = sub.add_parser("guardados"); x.add_argument("accion", choices=("importar", "pendientes", "clasificar", "ver", "usado")); x.add_argument("args", nargs="*")
+    x = sub.add_parser("guardados"); x.add_argument("accion", choices=("importar", "pendientes", "clasificar", "ver", "usado", "reabrir")); x.add_argument("args", nargs="*")
     x.add_argument("--n"); x.add_argument("--origen")
     x = sub.add_parser("ia"); x.add_argument("accion", choices=("resumen", "google")); x.add_argument("cliente")
     x.add_argument("args", nargs="*"); x.add_argument("--desde"); x.add_argument("--hasta")   # ia google … importar <fichero>…
