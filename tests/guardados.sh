@@ -113,4 +113,6 @@ SRV=$!; for i in 1 2 3 4 5 6 7 8 9 10; do test -s "$T/puerto" && break; sleep 0.
 OUT=$(HSEO_URL_TCO="http://127.0.0.1:$(cat $T/puerto)/" HSEO_SIN_PAUSAS=1 $H guardados enlaces); { kill $SRV; wait $SRV; } 2>/dev/null
 echo "$OUT" | jq -e '.resueltos == 1' >/dev/null && ok "resuelve el enlace acortado" || bad "enlaces ($OUT)"
 si "y el brief enseña el destino real" "grep -q 'destino.example/guia' $B1 && ! grep -q 't.co/abc123' $B1"
+si "reabrir web:<nombre> devuelve lo de esa web" "$H guardados reabrir web:web | grep -q 'vuelven a pendientes' && ! $H guardados ver web | grep -q 'Da para una guía'"
+si "pendientes no pasa el objetivo de la web al clasificador" "$H guardados pendientes | jq -e '.webs[0] | has(\"objetivo\") | not'"
 exit $fail

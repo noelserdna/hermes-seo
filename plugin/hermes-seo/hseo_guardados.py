@@ -18,7 +18,7 @@ Cada vez que se clasifica se reescribe `clientes/<web>/briefs/guardados.md`, que
   hseo_guardados.py clasificar <fichero.json>             → aplica [{"id", "webs", "tema", "uso", "nota", "web_nueva"}]
   hseo_guardados.py ver [<web>|nuevas|nada]               → lo clasificado, por tema (sin web: el resumen de todo)
   hseo_guardados.py usado <id> <encargo>                  → apunta que ese guardado ya dio una pieza
-  hseo_guardados.py reabrir <uso>                         → lo clasificado con ese uso vuelve a pendientes
+  hseo_guardados.py reabrir <uso|web:nombre>              → lo clasificado con ese uso (o para esa web) vuelve a pendientes
   hseo_guardados.py sin-hilo [--n 200]                    → [{id, url, autor}] de lo útil que aún no tiene su hilo entero
   hseo_guardados.py hilos <fichero.json>                  → guarda [{id|url, texto, enlaces, tuits}]: el hilo completo
   hseo_guardados.py enlaces [--n 300]                     → resuelve los enlaces acortados (t.co) a su destino real
@@ -274,7 +274,8 @@ def _webs() -> list:
             continue
         neg = cfg.get("negocio") or {}
         out.append({"web": slug, "nombre": cfg.get("nombre") or slug, "dominio": cfg.get("dominio") or "",
-                    "publico": str(neg.get("publico") or "")[:400], "objetivo": str(neg.get("objetivo") or "")[:200],
+                    # el objetivo (clics, ventas) no va: confunde «sirve para posicionar esta web» con «es su tema»
+                    "publico": str(neg.get("publico") or "")[:400],
                     "producto": str(neg.get("producto") or "")[:200], "idioma": cfg.get("idioma") or ""})
     return out
 
@@ -348,11 +349,14 @@ def clasificar(ruta: str, quien: str = "") -> dict:
 
 def reabrir(uso: str) -> int:
     """Devuelve a «pendientes» todo lo clasificado con ese uso (para repetirlo con un criterio mejor)."""
-    if uso not in USOS:
-        raise Rechazo(f"uso «{uso}» no vale ({', '.join(USOS)})")
+    web = uso[4:] if uso.startswith("web:") else ""
+    if web:
+        C.leer(web)
+    elif uso not in USOS:
+        raise Rechazo(f"uso «{uso}» no vale ({', '.join(USOS)}, o web:<nombre corto>)")
     with B.cerrojo("guardados"):
         vigentes = clasificados()
-        fuera = {i for i, c in vigentes.items() if c.get("uso") == uso}
+        fuera = {i for i, c in vigentes.items() if (web in (c.get("webs") or []) if web else c.get("uso") == uso)}
         p = _carpeta() / "clasificados.jsonl"
         if fuera:
             p.write_text("".join(json.dumps(c, ensure_ascii=False) + "\n" for i, c in vigentes.items() if i not in fuera),
