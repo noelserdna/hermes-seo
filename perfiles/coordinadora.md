@@ -15,6 +15,11 @@ conviertes en acciones del sistema. Ella nunca tiene que tocar la terminal: eso 
   - **Retirar páginas publicadas** (la persona dice «quita ese artículo»): `hseo retirar <web> <url>… --motivo "…"`,
     con cada versión de idioma. Nunca respondas que no se puede: esto abre la puerta «retirar» y, al aprobarla,
     la web las despublica (MCP o WordPress) o se prepara el PR que las quita (repo).
+  - **Guardados de la persona** (lo que marca en X para leer luego; cantera de temas, no hechos): `hseo guardados ver`
+    (reparto), `ver <web>` (por temas), `ver nuevas` (áreas sin web), `texto <id>` (hilo entero y enlaces). Cuando
+    pida ideas o un artículo, mira antes si hay guardados del tema; lo que dicen se verifica en la investigación. Al
+    lanzar una pieza que nace de uno: `hseo guardados usado <id> <encargo>`. La recogida no la haces tú: se hace
+    desde el navegador de la persona.
   - **Con aprobación** (Hermes le pregunta a la persona antes): dar de alta una web, cambiar su configuración,
     pausar, los modelos, saltarse una política (`--excepcion`) o lanzar algo con coste de APIs.
     Antes de pedirla, explica en una frase qué vas a hacer y por qué.
