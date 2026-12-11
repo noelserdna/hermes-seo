@@ -87,7 +87,9 @@ for PD in "$HH"/profiles/seo-p-*; do
 done
 
 # ── 4. perfiles ─────────────────────────────────────────────────────────────────────────────────────────────────────
-existe() { "$HERMES" profile list 2>/dev/null | grep -qw "$1"; }
+# La lista se guarda antes de buscar: con `| grep -q` y pipefail, grep cierra la tubería al primer acierto y un hermes
+# que aún escribe (1.0 tarda más) sale con error, así que un perfil que existe parecía no existir.
+existe() { local l; l=$("$HERMES" profile list 2>/dev/null || true); grep -qw -- "$1" <<< "$l"; }
 copiar_modelo() {  # mismo proveedor y modelo que el perfil principal; solo las claves del proveedor (nunca las del bot)
   local P=$1 PD="$HH/profiles/$1" k v
   for k in provider base_url api_mode default; do
