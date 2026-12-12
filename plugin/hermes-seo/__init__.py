@@ -538,9 +538,20 @@ def register(ctx):
 
     def _cmd_puertas(raw: str = "") -> str:
         abiertas = PU.puertas(("abierta",))
-        for p in abiertas:   # el bucle las vuelve a publicar con sus botones
-            PU.marcar(p["id"], telegram=None, tg_vista=None)
-        return f"Te reenvío {len(abiertas)} decisión(es) pendiente(s)." if abiertas else "No hay nada pendiente de decidir."
+        aqui = correo = 0
+        for p in abiertas:   # cada una por el canal de su web: aquí con botones, o por correo con códigos nuevos
+            try:
+                canal = _cargar("hseo_correo").contacto(p["cliente"])["canal"]
+            except Exception:   # noqa: BLE001 — sin contacto legible, por aquí
+                canal = "telegram"
+            if canal in ("telegram", "ambos"):
+                PU.marcar(p["id"], telegram=None, tg_vista=None); aqui += 1
+            if canal in ("correo", "ambos"):   # antes decía «te reenvío» y a una web de solo correo no le llegaba nada
+                PU.marcar(p["id"], correo=None); correo += 1
+        if not abiertas:
+            return "No hay nada pendiente de decidir."
+        partes = ([f"{aqui} aquí"] if aqui else []) + ([f"{correo} por correo (con códigos nuevos: los anteriores dejan de valer)"] if correo else [])
+        return f"Te reenvío {len(abiertas)} decisión(es) pendiente(s): " + " y ".join(partes) + "."
 
     async def _cmd_tema(raw: str = "") -> str:
         persona, uid = _persona_sesion()
