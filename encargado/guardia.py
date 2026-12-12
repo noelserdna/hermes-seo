@@ -56,6 +56,28 @@ HERRAMIENTAS_ENCARGADO = {"terminal", "read_file", "write_file", "patch", "searc
                           "todo_list", "memory", "session_search", "clarify", "vision_analyze"}
 CON_VALOR = {"--param", "--brief", "--cliente", "--dias", "--quien", "--motivo"}   # opciones de hseo que llevan un valor detrás
 
+def mcp_permitida(herramienta: str) -> bool:
+    """Herramientas MCP que la web le abre a su encargado: cliente.json → encargado.mcp = {"<servidor>": ["tool", …] | "*"}.
+    Hermes las nombra mcp__<servidor>__<tool> (con todo lo que no sea [A-Za-z0-9_] cambiado por «_»). Sin esa clave,
+    ninguna. Es una decisión de la persona por web (se cambia con `hseo config`, que pide aprobación)."""
+    if CARTERA or not herramienta.startswith("mcp__"):
+        return False
+    try:
+        with open(os.path.join(CLIENTES, AMBITO, "cliente.json"), encoding="utf-8") as f:
+            abiertas = (json.load(f).get("encargado") or {}).get("mcp") or {}
+    except (OSError, ValueError):
+        return False
+    if not isinstance(abiertas, dict):
+        return False
+    limpio = lambda x: re.sub(r"[^A-Za-z0-9_]", "_", str(x or ""))
+    for servidor, tools in abiertas.items():
+        pre = f"mcp__{limpio(servidor)}__"
+        if not herramienta.startswith(pre):
+            continue
+        if tools == "*" or (isinstance(tools, list) and herramienta[len(pre):] in {limpio(t) for t in tools}):
+            return True
+    return False
+
 
 def bloquear(motivo: str) -> None:
     quien = "la coordinadora" if CARTERA else f"el encargado de {AMBITO}"
@@ -250,6 +272,8 @@ def main() -> None:
     base = os.path.join(CLIENTES, AMBITO) if not CARTERA else HSEO
     if herramienta in ("execute_code", "delegate_task", "cronjob"):
         bloquear(f"sin {herramienta}")
+    if mcp_permitida(herramienta):   # p. ej. el buzón propio de la web: leer y enviar, lo abre la persona en su config
+        sys.exit(0)
     if not CARTERA and herramienta not in HERRAMIENTAS_ENCARGADO:
         bloquear(f"la herramienta {herramienta} no está entre las del encargado")
     if herramienta == "search_files":

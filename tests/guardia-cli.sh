@@ -75,6 +75,22 @@ t 2 web "$(w write_file "$CL/otra/wiki/x.md")" "encargado: no escribe en la wiki
 t 2 web "$(w write_file "$HERMES_SEO_HOME/wiki/x.md")" "encargado: la wiki global solo por lecciones"
 t 2 web "$(jq -nc --arg p "$CL/otra/brief.md" '{tool_name:"read_file",tool_input:{path:$p}}')" "encargado: read_file de otra web"
 
+# herramientas MCP: solo las que la web le abre a su encargado (cliente.json → encargado.mcp)
+m() { jq -nc --arg t "$1" '{tool_name:$t,tool_input:{}}'; }
+t 2 web "$(m mcp__agentaddress__whoami)" "encargado: una herramienta MCP sin abrir, no"
+python3 - "$CL/web/cliente.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["encargado"] = {"mcp": {"agentaddress": ["whoami", "send_email"], "mi-buzon": "*"}}
+json.dump(d, open(sys.argv[1], "w"))
+PY
+t 0 web "$(m mcp__agentaddress__whoami)" "encargado: herramienta MCP abierta por su web"
+t 0 web "$(m mcp__agentaddress__send_email)" "encargado: enviar por el buzón abierto"
+t 2 web "$(m mcp__agentaddress__create_mailbox)" "encargado: otra herramienta del mismo servidor, no"
+t 0 web "$(m mcp__mi_buzon__lo_que_sea)" "encargado: servidor abierto entero (\"*\") y nombre saneado"
+t 2 web "$(m mcp__seo__listar_sitios)" "encargado: otro servidor MCP, no"
+t 2 otra "$(m mcp__agentaddress__whoami)" "encargado: lo abierto en una web no vale en otra"
+t 2 web "$(jq -nc '{tool_name:"execute_code",tool_input:{code:"1"}}')" "encargado: execute_code sigue cerrado"
+
 # ── la CLI ──
 si() { if eval "$2" >/dev/null 2>&1; then ok "$1"; else bad "$1"; fi; }
 no() { if eval "$2" >/dev/null 2>&1; then bad "$1"; else ok "$1"; fi; }
