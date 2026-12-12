@@ -231,4 +231,8 @@ jq '.correo = {"codigos":{"acepto":"viejo"},"enviado":"x"}' $HERMES_SEO_HOME/pue
 printf '\211PNG-falso' > $T/p.png
 OUTP=$(python3 $P/hseo_cli.py portada web $EP $T/p.png)
 si "al poner la portada, la puerta abierta pierde ese aviso, su texto se rehace y se reenvía (sin los códigos viejos)" "[ -f $DP/portada.png ] && echo '$OUTP' | grep -q 'revisada de nuevo' && $PU ver $GP | jq -e '(.revision.graves == $GRAVES - 1) and ([.revision.avisos[]|select(.codigo==\"portada-falta\")]|length == 0) and (.texto|test(\"Portada: falta\")|not) and (.texto|test(\"🧭 Encargado: [0-9]+ aviso\\\\(s\\\\)[^🧭]*🧭\")|not) and (has(\"correo\")|not) and .estado == \"abierta\"'"
+# el ejecutor muere sin decir nada (lo mataron a media etapa): es un fallo, no una tarjeta bloqueada sin reintento
+EM=$($EN lanzar web articulo --param tema='Ejecutor mudo' --quien ana --excepcion 2>/dev/null | jq -r .encargo)
+rm=$(FALSO_MODO=mudo bash "$ROOT/etapa.sh" web "$EM" investigar | tail -1)
+si "un ejecutor que acaba sin resultado es un fallo de la etapa" "echo '$rm' | jq -e '.outcome == \"failed\" and (.reason | test(\"sin resultado\"))'"
 exit $fail

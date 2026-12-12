@@ -217,6 +217,10 @@ def ejecutar(slug: str, eid: str, etapa: str) -> dict:
         res = json.loads((r.stdout.strip().splitlines() or ["{}"])[-1])
     except ValueError:
         res = {"outcome": "failed", "reason": f"el ejecutor no devolvió JSON: {r.stdout[-200:]} {r.stderr[-200:]}"}
+    if not isinstance(res, dict) or res.get("outcome") not in ("done", "failed", "scheduled", "busy"):
+        # el ejecutor murió sin decir nada (lo mataron, se cortó): sin esto la tarjeta se bloqueaba y nadie reintentaba
+        res = {"outcome": "failed", "reason": f"el ejecutor acabó sin resultado (código {r.returncode}): "
+                                              f"{(r.stdout[-150:] + ' ' + r.stderr[-150:]).strip() or 'sin salida'}"}
     if res.get("outcome") == "done":
         rehecha = any((d / ".estado" / n).exists() for n in (f"feedback-{etapa}.txt", f"feedback-verificacion-{etapa}.txt"))
         if not (d / salida).exists() or (d / salida).stat().st_size == 0:

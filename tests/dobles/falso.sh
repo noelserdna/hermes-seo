@@ -12,5 +12,6 @@ case "${FALSO_MODO:-ok}" in
   cambios) printf 'Resultado de %s\n1. Cambio obligatorio: corregir la cifra\nVEREDICTO: CAMBIOS\n' "$NOMBRE" > "$DIR/$SALIDA"
       jq -nc --arg r "hecho $NOMBRE" '{outcome:"done", reason:"ok", resumen:$r, cost_usd:0.01, minutes:0}' ;;
   sinsalida) jq -nc '{outcome:"done", reason:"ok"}' ;;
+  mudo) : ;;   # el ejecutor muere sin decir nada (lo mataron): ni salida ni JSON
   falla) jq -nc '{outcome:"failed", reason:"algo falló"}' ;;
 esac
