@@ -1,10 +1,10 @@
-"""Aterrizaje guiado de una web nueva: 10 pasos que se COMPRUEBAN solos (nunca se dan por hechos porque alguien lo diga),
+"""Aterrizaje guiado de una web nueva: 11 pasos que se COMPRUEBAN solos (nunca se dan por hechos porque alguien lo diga),
 cada uno enciende su parte del sistema, y ninguna tarea programada arranca hasta que su acceso está comprobado.
 
   hseo_aterrizaje.py empezar <web>      crea la lista (las webs que ya existían quedan como «legado»: no se les apaga nada)
   hseo_aterrizaje.py comprobar <web>    vuelve a comprobar los pasos (y con los mínimos lanza la línea base, una vez)
-  hseo_aterrizaje.py ver <web>          la lista («n de 10» y el siguiente paso)
-  hseo_aterrizaje.py omitir <web> <n>   solo los pasos 6, 7 y 8 (Bing, analítica, competidores), y lo hace la coordinadora
+  hseo_aterrizaje.py ver <web>          la lista («n de 11» y el siguiente paso)
+  hseo_aterrizaje.py omitir <web> <n>   solo los pasos 6, 7, 8 y 11 (Bing, analítica, competidores, ficha en ChatGPT), y lo hace la coordinadora
 
 Mínimos para empezar a trabajar: 1 (negocio), 2 (idiomas y países), 3 (cómo se publica) y 5 (Search Console).
 Al cerrarse la línea base se lanza la estrategia (una vez). Estado: clientes/<web>/aterrizaje.json.
@@ -38,7 +38,7 @@ B = _cargar("hseo_base")
 C = _cargar("hseo_clientes")
 Rechazo = B.Rechazo
 MINIMOS = (1, 2, 3, 5)
-OMITIBLES = (6, 7, 8)
+OMITIBLES = (6, 7, 8, 11)
 
 
 def _get(url: str) -> int:
@@ -159,6 +159,37 @@ def _p10(slug, cfg):
     return ok, f"correo {c.get('correo')} {'comprobado' if ok else 'sin comprobar (responde al correo de confirmación)'}"
 
 
+def _txt(nombre: str) -> list:
+    """Registros TXT de un nombre, por DNS sobre HTTPS. En pruebas (HSEO_SIN_RED), los de HSEO_TXT_FALSO (nombres, con comas)."""
+    if os.environ.get("HSEO_SIN_RED"):
+        return ["falso"] if nombre in (os.environ.get("HSEO_TXT_FALSO") or "").split(",") else []
+    try:
+        r = urllib.request.urlopen(urllib.request.Request(
+            f"https://cloudflare-dns.com/dns-query?name={nombre}&type=TXT",
+            headers={"accept": "application/dns-json", "User-Agent": "hermes-seo/0.1 (aterrizaje)"}), timeout=15)
+        return [str(x.get("data") or "") for x in (json.loads(r.read().decode()).get("Answer") or []) if x.get("type") == 16]
+    except Exception:   # noqa: BLE001
+        return []
+
+
+GUIA_HUB = "docs/chatgpt-business-hub.md"
+
+
+def _p11(slug, cfg):
+    """Ficha del negocio en ChatGPT (chatgpt.com/business-hub). Publicada solo cuenta si alguien lo ha confirmado
+    (hseo config <web> presencia.chatgpt publicada); el registro TXT del dominio dice por dónde va."""
+    estado_hub = str((cfg.get("presencia") or {}).get("chatgpt") or "").strip().lower()
+    if estado_hub == "publicada":
+        return True, "ficha publicada en ChatGPT"
+    if estado_hub in ("revision", "revisión"):
+        return False, ("OpenAI está revisando la verificación del negocio: no tienes que hacer nada hasta que responda "
+                       "(después se publica la ficha y se apunta: hseo config <web> presencia.chatgpt publicada)")
+    if _txt(f"openai-business-profile.{cfg.get('dominio') or ''}"):
+        return False, ("ficha creada y dominio verificado; falta la verificación del negocio, que hace la persona con un "
+                       f"documento oficial (la dirección del formulario, igual que la del documento; guía: {GUIA_HUB})")
+    return False, f"falta crear la ficha del negocio en chatgpt.com/business-hub y verificar el dominio (guía: {GUIA_HUB})"
+
+
 PASOS = [
     (1, "Qué es la web, a quién va y qué cuenta como conversión", _p1, "todo lo que se redacta"),
     (2, "Idiomas y países", _p2, "demanda y visibilidad por mercado"),
@@ -170,6 +201,7 @@ PASOS = [
     (8, "Competidores y preguntas para la IA", _p8, "radar, visibilidad en IA y autoridad"),
     (9, "Reglas: ritmo y quién decide", _p9, "topes y puertas"),
     (10, "Correo o tema de contacto, comprobado", _p10, "el parte y las puertas"),
+    (11, "Ficha del negocio en ChatGPT (Business Hub)", _p11, "aparecer como negocio verificado en ChatGPT"),
 ]
 # «datos» no espera al paso 5: es la propia recogida la que trae los primeros datos (si esperase, nunca llegarían)
 REQUISITO = {"metricas-semanales": 5, "revision-mensual": 5, "parte": 1, "radar": 8, "visibilidad-ia": 8,
@@ -195,6 +227,9 @@ def comprobar(slug: str) -> dict:
     if not e:
         raise Rechazo(f"{slug} no tiene aterrizaje (hseo aterrizaje empezar {slug})")
     cfg = C.leer(slug)
+    for n, titulo, f, enciende in PASOS:   # un paso añadido después de terminar el alta no la reabre: queda aplazado
+        if e.get("completo") and str(n) not in e["pasos"] and n in OMITIBLES:
+            e["pasos"][str(n)] = {"ok": False, "omitido": True, "ts": B.ahora(), "detalle": "paso nuevo: aplazado (sale en el parte)"}
     for n, titulo, f, enciende in PASOS:
         previo = e["pasos"].get(str(n)) or {}
         try:
@@ -275,7 +310,11 @@ def recordar(slug: str, ahora: float | None = None, cada_h: float = 20) -> str:
 COMO = {6: "dar de alta la web en Bing Webmaster (se importa desde Search Console) y guardar su clave de la API en tu "
            "terminal: hseo secreto guardar <web> BING_WEBMASTER_API_KEY",
         7: "decir qué analítica tiene la web (o que no tiene) y, si hace falta, guardar su clave en tu terminal",
-        8: "dar los competidores y las preguntas que haría un cliente a una IA"}
+        8: "dar los competidores y las preguntas que haría un cliente a una IA",
+        11: "crear la ficha en chatgpt.com/business-hub con la cuenta de ChatGPT del negocio, verificar el dominio (registro "
+            "TXT) y el correo, y pasar la verificación del negocio con un documento oficial (en España, el certificado de "
+            "situación censal de la Agencia Tributaria; la dirección del formulario tiene que ser la del documento). El "
+            "documento lo sube la persona, nunca por chat ni por correo. Al publicarla: hseo config <web> presencia.chatgpt publicada"}
 
 
 def aplazados(slug: str) -> list:

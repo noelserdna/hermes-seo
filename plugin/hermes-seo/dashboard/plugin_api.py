@@ -184,7 +184,8 @@ async def ver_config(slug: str, request: Request):
         try:
             at = _cargar("hseo_aterrizaje").estado(slug)
             alta = None if not at else {"hechos": len([1 for v in at["pasos"].values() if v.get("ok") or v.get("omitido")]),
-                                        "completo": bool(at.get("completo"))}
+                                        "completo": bool(at.get("completo")),
+                                        "total": len(_cargar("hseo_aterrizaje").PASOS)}
         except Exception:   # noqa: BLE001
             alta = None
         hist = []

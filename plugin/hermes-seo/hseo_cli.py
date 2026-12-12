@@ -30,7 +30,7 @@ y lo ejecuta el notario.
     hseo seguimientos [<cliente>]                         (lo apuntado que aún espera a su puerta)
   Cambiar el sistema (con la aprobación de la persona)
     hseo alta <slug> <dominio> [--estado nueva|repo|wordpress|sin-acceso] [--nombre N] [--idiomas en,es] [--correo C]   (el primer idioma es el principal)
-                                                         (crea la web, su encargado y la lista de 10 pasos; con
+                                                         (crea la web, su encargado y la lista de 11 pasos; con
                                                           --correo, el contacto y su correo de confirmación)
     hseo preguntas <cliente> < texto                     (las preguntas para la IA: una por línea o numeradas)
     hseo mcp conectar <cliente> <correo>                 (acceso a su servidor MCP: la persona aprueba un código)
@@ -48,7 +48,7 @@ y lo ejecuta el notario.
                                                           la API no la da; se importa la exportación mensual del panel)
     hseo vigencia inventario|suministro|elegir <cliente>   (vigencia de las piezas: una al día contra fuentes de hoy;
                                                           «dia» es del cron; correo a la autora solo si hay que actualizar)
-    hseo aterrizaje empezar|comprobar|ver <cliente> · hseo aterrizaje omitir <cliente> <6|7|8>   (web nueva, paso a paso)
+    hseo aterrizaje empezar|comprobar|ver <cliente> · hseo aterrizaje omitir <cliente> <6|7|8|11>   (web nueva, paso a paso)
     hseo secreto guardar <cliente> <CLAVE>              (solo desde tu terminal: pide el valor sin mostrarlo)
     hseo contacto <cliente> <correo> [--canal correo|ambos|telegram]   (dueño de la web por correo; único entre webs)
     hseo modelos perfil <calidad|equilibrado|rapido> · hseo modelos poner <etapa> <modelo|-> [--cliente C]
@@ -92,7 +92,7 @@ def quien() -> str:
 
 
 def alta(slug: str, dominio: str, estado_web: str, nombre: str = "", idiomas: str = "", correo: str = "") -> str:
-    """Todo lo de dar de alta, de una vez (lo aprobó la persona): la web, su encargado, la lista de 10 pasos y, si
+    """Todo lo de dar de alta, de una vez (lo aprobó la persona): la web, su encargado, la lista de 11 pasos y, si
     hay correo, el contacto con su correo de confirmación. Lo que falle se dice, pero no deshace lo demás."""
     cfg = C.alta(slug, dominio, estado_web, nombre, quien())
     lineas = [f"🌐 Alta hecha: {C.resumen(cfg)}"]
@@ -530,7 +530,7 @@ def main(argv=None) -> int:
             if (C.carpeta(a.cliente) / "aterrizaje.json").exists():   # la lista de pasos sigue a la configuración
                 AT = _cargar("hseo_aterrizaje")
                 e = AT.comprobar(a.cliente)
-                print(f"🛬 Aterrizaje: {len([1 for v in e['pasos'].values() if v.get('ok') or v.get('omitido')])} de 10")
+                print(f"🛬 Aterrizaje: {len([1 for v in e['pasos'].values() if v.get('ok') or v.get('omitido')])} de {len(AT.PASOS)}")
         elif a.cmd in ("pausar", "reanudar"):
             print(pausar(a.objetivo, a.cmd == "pausar"))
         elif a.cmd == "modelos":

@@ -192,7 +192,7 @@ def cartera(ahora: float | None = None) -> str:
             persona = _cargar("hseo_aterrizaje").pendientes_persona(slug)
             espera = [f"{k}: {str(p.get('detalle', ''))[:90]}" for k, p in sorted(at["pasos"].items(), key=lambda x: int(x[0]))
                       if not (p.get("ok") or p.get("omitido")) and int(k) not in [n for n, _, _ in persona]]
-            lineas.append(f"  🛬 alta en curso: {len(hechos)} de 10"
+            lineas.append(f"  🛬 alta en curso: {len(hechos)} de {len(_cargar('hseo_aterrizaje').PASOS)}"
                           + (f"; LE TOCA A LA PERSONA: {' | '.join(f'{n}. {t}: {d[:80]}' for n, t, d in persona)}" if persona else "")
                           + (f"; esperando: {' | '.join(espera)}" if espera else "")
                           + " (la recogida diaria la comprueba y avisa; si le toca a la persona, se le recuerda cada día)")

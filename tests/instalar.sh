@@ -38,7 +38,7 @@ rm -rf $H/hermes-seo/clientes/web
 si "la carta no se duplica al reinstalar" "bash $ROOT/instalar.sh --coordinadora && [ \$(grep -c 'hermes-seo:inicio' $H/SOUL.md) = 1 ]"
 
 # ── encargado ──
-si "el alta crea también el encargado y la lista de 10 pasos" "$HOME/.local/bin/hseo alta web web.com --nombre 'La Web' --idiomas en,es | grep -q 'Encargado creado' && [ -f $H/profiles/seo-p-web/SOUL.md ] && [ -f $S/clientes/web/aterrizaje.json ] && jq -e '.idiomas == [\"en\",\"es\"] and .idioma == \"en\"' $S/clientes/web/cliente.json"
+si "el alta crea también el encargado y la lista de 11 pasos" "$HOME/.local/bin/hseo alta web web.com --nombre 'La Web' --idiomas en,es | grep -q 'Encargado creado' && [ -f $H/profiles/seo-p-web/SOUL.md ] && [ -f $S/clientes/web/aterrizaje.json ] && jq -e '.idiomas == [\"en\",\"es\"] and .idioma == \"en\"' $S/clientes/web/cliente.json"
 rm -f $S/clientes/web/aterrizaje.json   # lo de abajo prueba una web «legado» (sin lista): todas sus tareas
 si "crear el encargado" "bash $S/actual/encargado.sh crear web"
 si "su carta con la web" "grep -q 'Encargado de La Web' $H/profiles/seo-p-web/SOUL.md && grep -q 'hseo estado web' $H/profiles/seo-p-web/SOUL.md"

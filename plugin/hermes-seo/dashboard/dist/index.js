@@ -191,7 +191,7 @@
       h("div", { style: { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 } },
         webs.map((w) => h(Button, { key: w.slug, size: "sm", variant: w.slug === web ? "default" : "outline", onClick: () => setWeb(w.slug) }, w.nombre))),
       !cfg ? h("p", { style: tenue }, "Cargando…") : cfg.error ? h("p", { style: tenue }, cfg.error) : h("div", null,
-        cfg.alta && !cfg.alta.completo ? h("p", null, "🛬 Alta en curso: " + cfg.alta.hechos + " de 10 pasos.") : null,
+        cfg.alta && !cfg.alta.completo ? h("p", null, "🛬 Alta en curso: " + cfg.alta.hechos + " de " + (cfg.alta.total || 11) + " pasos.") : null,
         seccion("La web", h(Tabla, { datos: cfg.web })),
         seccion("Lo que puedes cambiar", h("p", { style: tenue }, "Se aplica en el siguiente trabajo, sin reiniciar nada. Cada cambio queda en el historial."),
           cfg.editables.map((c) => h(Campo, { key: c.clave, slug: web, c, alGuardar: cargar }))),

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Aterrizaje de una web nueva: pasos que se comprueban solos, ningún cron con acceso sin comprobar, los mínimos lanzan
-# la línea base UNA vez, omitir solo 6-8, las webs que ya existían (sin aterrizaje) no cambian, claves solo por terminal.
+# la línea base UNA vez, omitir solo 6-8 y 11, las webs que ya existían (sin aterrizaje) no cambian, claves solo por terminal.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
@@ -14,7 +14,7 @@ $CL alta vieja vieja.com >/dev/null; $CL alta nueva nueva.com --estado repo >/de
 echo '{"yo":{"nombre":"Yo","canales":{"local":"x"},"clientes":["*"]}}' > "$HERMES_SEO_HOME/aprobadores.json"
 si "una web sin aterrizaje (legado) conserva sus crons" "python3 $P/hseo_crons.py plan vieja | jq -e 'any(.[]; .nombre == \"datos\") and any(.[]; .nombre == \"parte\")'"
 $H aterrizaje empezar nueva >/dev/null
-si "web nueva: la lista dice «n de 10» y el siguiente paso" "$H aterrizaje ver nueva | grep -q '🛬 Aterrizaje de .* de 10' && $H aterrizaje ver nueva | grep -q 'Siguiente: Qué es la web'"
+si "web nueva: la lista dice «n de 11» y el siguiente paso" "$H aterrizaje ver nueva | grep -q '🛬 Aterrizaje de .* de 11' && $H aterrizaje ver nueva | grep -q 'Siguiente: Qué es la web'"
 si "sin ninguna fuente de datos no hay cron de datos; sin negocio, no hay parte; la vigilancia sí" "python3 $P/hseo_crons.py plan nueva | jq -e '(any(.[]; .nombre == \"datos\") | not) and (any(.[]; .nombre == \"parte\") | not) and any(.[]; .nombre == \"vigilancia\")'"
 no "un paso no se marca porque sí: omitir el 5 no vale" "$H aterrizaje omitir nueva 5"
 si "omitir el 6 (Bing) sí" "$H aterrizaje omitir nueva 6 | grep -q '➖ 6.'"
@@ -72,4 +72,27 @@ C.config("nueva", "capacidades.busqueda.bing", "https://nueva.com/")
 A.comprobar("nueva")
 assert A.aplazados("nueva") == [] and A.estado("nueva")["pasos"]["6"]["ok"]
 PY
+si "paso 11 (ficha en ChatGPT): sin ficha dice qué falta y dónde está la guía" "$H aterrizaje ver recien | grep -q '11. Ficha del negocio en ChatGPT.*falta crear la ficha.*chatgpt-business-hub.md'"
+si "con el TXT del dominio, lo que falta es la verificación del negocio (la persona)" "HSEO_TXT_FALSO=openai-business-profile.recien.com $H aterrizaje comprobar recien | grep -q '11. .*dominio verificado; falta la verificación del negocio'"
+$CL config recien presencia.chatgpt revision >/dev/null
+python3 - "$P" <<'PY' && ok "en revisión por OpenAI no se le pide nada a la persona; publicada, el paso se cierra" || bad "paso 11"
+import importlib.util, sys
+from pathlib import Path
+P = Path(sys.argv[1]); sys.path.insert(0, str(P))
+def m(n):
+    s = importlib.util.spec_from_file_location(n, P / f"{n}.py"); x = importlib.util.module_from_spec(s); sys.modules[n] = x; s.loader.exec_module(x); return x
+A, C = m("hseo_aterrizaje"), m("hseo_clientes")
+A.comprobar("recien")
+assert 11 not in [p[0] for p in A.pendientes_persona("recien")], A.pendientes_persona("recien")
+C.config("recien", "presencia.chatgpt", "publicada")
+assert A.comprobar("recien")["pasos"]["11"]["ok"]
+# un alta que ya estaba terminada antes de existir el paso no se reabre: queda aplazado y sale en el parte
+e = A.estado("recien"); e["completo"] = True; del e["pasos"]["11"]
+C.config("recien", "presencia.chatgpt", "")
+A.B.escribir(A._f("recien"), e)
+e = A.comprobar("recien")
+assert e["pasos"]["11"].get("omitido") and 11 in [x[0] for x in A.aplazados("recien")], e["pasos"]["11"]
+assert "business-hub" in [x[3] for x in A.aplazados("recien") if x[0] == 11][0]
+PY
+$H aterrizaje omitir nueva 11 >/dev/null 2>&1; si "omitir el 11 sí se puede" "$H aterrizaje ver nueva | grep -q '➖ 11.'"
 exit $fail
