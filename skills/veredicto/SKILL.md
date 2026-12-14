@@ -30,6 +30,9 @@ Etapa de una pipeline de hermes-seo (perfil habitual: `seo-analista`).
    web entera sirve para descontar la tendencia general.
 3. ¿Se cumple la hipótesis? Con cuidado: pocas impresiones no permiten concluir; estacionalidad; otros cambios a la
    vez. Di cuánta confianza hay.
+   Si el cambio es una tanda, su veredicto ya lo da el código (`hseo tanda veredicto <nombre corto> <id>`): no lo
+   recalcules. Di con qué método se juzga (`metodo`), enseña los dos resultados con su etiqueta si trae dos
+   (`veredictos`: tandas creadas con la regla antigua) y repite tal cual `confianza: baja` o «no se puede saber».
 4. Escribe `veredicto.md`: la tabla antes/después, la lectura honesta y la propuesta (mantener, revertir, insistir
    con otra cosa). Decide la persona en la puerta.
 

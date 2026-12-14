@@ -21,7 +21,9 @@ y lo ejecuta el notario.
     hseo vigilancia <cliente>                            (incidencias vivas; --ciclo detecta, arregla y avisa: solo el cron)
     hseo gestion pendientes <cliente> · hseo gestion hecha <cliente> <n> [url]   (autoridad: las gestiones tuyas)
     hseo tanda proponer|crear|lista <cliente> · hseo tanda lanzar|veredicto <cliente> <id>   (mejoras por grupos, medidas)
-    hseo propuesta <cliente> <n>                         (lanza la propuesta n del último parte: «haz la 2»)
+    hseo tanda lanzar <cliente> <id> --forzar "<motivo>"  (solo si la persona lo pide: salta el freno de Google y lo apunta)
+    hseo propuesta <cliente> <n|p-ref>                   (lanza la propuesta n del último parte GUARDADO: «haz la 2»;
+                                                          las de una vista previa, por su referencia p-…)
     hseo retirar <cliente> <url>… [--motivo TEXTO]        (quitar páginas publicadas: le llega a la persona para decidir)
     hseo portada <cliente> <encargo> <imagen>             (pone la portada de un artículo nuevo; su puerta se revisa otra vez)
     hseo video textos <cliente> <encargo>                 (del guion aprobado, el texto de la voz de cada toma: voz/toma-NN.txt)
@@ -33,6 +35,7 @@ y lo ejecuta el notario.
                                                          (crea la web, su encargado y la lista de 11 pasos; con
                                                           --correo, el contacto y su correo de confirmación)
     hseo preguntas <cliente> < texto                     (las preguntas para la IA: una por línea o numeradas)
+    hseo preguntas <cliente> añadir < texto · hseo preguntas <cliente> listar   (cada pregunta tiene un id que no cambia)
     hseo mcp conectar <cliente> <correo>                 (acceso a su servidor MCP: la persona aprueba un código)
     hseo config <cliente> <clave.con.puntos> <valor>
     hseo pausar <cliente|todo> · hseo reanudar <cliente|todo>
@@ -43,6 +46,7 @@ y lo ejecuta el notario.
                                                          (lo que la persona guarda en X, repartido por web y tema;
                                                           cada web lo recibe en briefs/guardados.md, que lee el radar)
     hseo cuaderno apuntar                                (cuaderno del método: cifras de la semana, sin modelo)
+    hseo cuaderno contadores                             (intervenciones del operador y avisos a la persona, por semana)
     hseo ia resumen <cliente>                            (visibilidad en IA: cita y mención por motor, sin modelo)
     hseo ia google <cliente> [importar <export.zip> [--desde F --hasta F]]   (la IA de Google según Search Console:
                                                           la API no la da; se importa la exportación mensual del panel)
@@ -119,9 +123,16 @@ def alta(slug: str, dominio: str, estado_web: str, nombre: str = "", idiomas: st
     return "\n".join(lineas)
 
 
-def guardar_preguntas(slug: str, texto: str) -> str:
-    """Las preguntas de decisión para la prueba de IA, donde las leen las herramientas y la lista de pasos."""
+def guardar_preguntas(slug: str, texto: str, accion: str = "") -> str:
+    """Las preguntas de decisión para la prueba de IA, donde las leen las herramientas y la lista de pasos. El número
+    de cada una es su id y no se renumera: «añadir» pone las nuevas al final con id nuevo; sin acción, la lista queda
+    como se da, pero la pregunta que ya estaba conserva su id y la que desaparece queda como retirada."""
     import re as _re
+    IA = _cargar("hseo_ia")
+    f = C.carpeta(slug) / "preguntas-decision.md"
+    if accion == "listar":
+        C.leer(slug)
+        return "\n".join(f"{p['id']}. {p['texto']}" for p in IA.leer_preguntas(f)) or "(sin preguntas)"
     preguntas = []
     numeradas = [l for l in texto.splitlines() if _re.match(r"^\s*\d+[.)]\s", l)]
     if len(numeradas) >= 5:   # con una lista numerada, solo esa (el texto de alrededor no son preguntas)
@@ -132,13 +143,22 @@ def guardar_preguntas(slug: str, texto: str) -> str:
         l = _re.sub(r"^\s*(\d+[.)]|[-*•])\s*", "", l).strip()
         if len(l) > 8:
             preguntas.append(l)
+    if accion in ("añadir", "anadir"):
+        if not preguntas:
+            raise Rechazo("No he encontrado ninguna pregunta que añadir (una por línea)")
+        nuevas = IA.anadir_preguntas(slug, preguntas)
+        B.anotar(C.carpeta(slug) / "config.jsonl", {"ts": B.ahora(), "quien": quien(), "accion": "preguntas-añadir",
+                                                    "ids": [p["id"] for p in nuevas]})
+        if not nuevas:
+            return "❓ Esas preguntas ya estaban: no se añade nada"
+        return "❓ Añadidas al final: " + "; ".join(f"{p['id']}. {p['texto']}" for p in nuevas)
     if len(preguntas) < 5:
         raise Rechazo(f"Necesito al menos 5 preguntas (una por línea); he encontrado {len(preguntas)}")
-    f = C.carpeta(slug) / "preguntas-decision.md"
-    f.write_text(f"# Preguntas de decisión ({len(preguntas)}) · {time.strftime('%d-%m-%Y')}\n\n"
-                 + "\n".join(f"{i}. {p}" for i, p in enumerate(preguntas, 1)) + "\n")
-    B.anotar(C.carpeta(slug) / "config.jsonl", {"ts": B.ahora(), "quien": quien(), "accion": "preguntas", "n": len(preguntas)})
-    return f"❓ {len(preguntas)} preguntas guardadas para la prueba de visibilidad en IA"
+    r = IA.guardar_preguntas(slug, preguntas)
+    B.anotar(C.carpeta(slug) / "config.jsonl", {"ts": B.ahora(), "quien": quien(), "accion": "preguntas", "n": r["preguntas"],
+                                                "nuevas": r["nuevas"], "retiradas": r["retiradas"]})
+    extra = f" ({r['conservadas']} conservan su número, {r['nuevas']} nuevas)" if r["conservadas"] or r["nuevas"] else ""
+    return f"❓ {r['preguntas']} preguntas guardadas para la prueba de visibilidad en IA{extra}"
 
 
 def estado(slug: str | None = None) -> str:
@@ -279,7 +299,7 @@ def main(argv=None) -> int:
     x.add_argument("--excepcion", action="store_true")
     sub.add_parser("vueltas")
     x = sub.add_parser("vigilancia"); x.add_argument("cliente"); x.add_argument("--ciclo", action="store_true")
-    sub.add_parser("cuaderno").add_argument("accion", choices=("apuntar",))
+    sub.add_parser("cuaderno").add_argument("accion", choices=("apuntar", "contadores"))
     x = sub.add_parser("novedad"); x.add_argument("accion", choices=("recoger", "proponer", "descartar")); x.add_argument("args", nargs="*")
     x = sub.add_parser("mejora"); x.add_argument("accion", choices=("proponer",)); x.add_argument("rama")
     x = sub.add_parser("guardados"); x.add_argument("accion", choices=("importar", "pendientes", "clasificar", "ver", "usado", "reabrir", "sin-hilo", "hilos", "enlaces", "texto")); x.add_argument("args", nargs="*")
@@ -296,7 +316,7 @@ def main(argv=None) -> int:
     x = sub.add_parser("gestion"); x.add_argument("accion", choices=("hecha", "pendientes")); x.add_argument("cliente")
     x.add_argument("n", nargs="?", type=int); x.add_argument("url", nargs="?", default="")
     x = sub.add_parser("tanda"); x.add_argument("accion", choices=("proponer", "crear", "lanzar", "lista", "veredicto"))
-    x.add_argument("cliente"); x.add_argument("id", nargs="?")
+    x.add_argument("cliente"); x.add_argument("id", nargs="?"); x.add_argument("--forzar", default=None)
     x = sub.add_parser("wiki"); x.add_argument("accion", choices=("sembrar", "revisar", "apuntar")); x.add_argument("cliente")
     x.add_argument("pagina", nargs="?"); x.add_argument("hecho", nargs="?")
     x.add_argument("--fuente", default=""); x.add_argument("--sustituye", default=""); x.add_argument("--conflicto", default="")
@@ -304,7 +324,7 @@ def main(argv=None) -> int:
         x = sub.add_parser(n); x.add_argument("cliente"); x.add_argument("texto", nargs="+")
     x = sub.add_parser("parte"); x.add_argument("cliente"); x.add_argument("--no-guardar", action="store_true")
     x.add_argument("--enviar", action="store_true"); x.add_argument("--rehacer", action="store_true")
-    x = sub.add_parser("propuesta"); x.add_argument("cliente"); x.add_argument("n", type=int)
+    x = sub.add_parser("propuesta"); x.add_argument("cliente"); x.add_argument("n")
     x = sub.add_parser("retirar"); x.add_argument("cliente"); x.add_argument("urls", nargs="+"); x.add_argument("--motivo", default="")
     x = sub.add_parser("portada"); x.add_argument("cliente"); x.add_argument("encargo"); x.add_argument("imagen")
     x = sub.add_parser("video"); x.add_argument("accion", choices=["textos", "voz"]); x.add_argument("cliente"); x.add_argument("encargo")
@@ -320,7 +340,8 @@ def main(argv=None) -> int:
     x = sub.add_parser("alta"); x.add_argument("slug"); x.add_argument("dominio")
     x.add_argument("--estado", default="nueva", choices=C.ESTADOS_WEB); x.add_argument("--nombre", default="")
     x.add_argument("--idiomas", default=""); x.add_argument("--correo", default="")
-    sub.add_parser("preguntas").add_argument("cliente")
+    x = sub.add_parser("preguntas"); x.add_argument("cliente")
+    x.add_argument("accion", nargs="?", default="", choices=("", "añadir", "anadir", "listar"))
     x = sub.add_parser("mcp"); x.add_argument("accion", choices=("conectar", "estado", "herramientas", "llamar"))
     x.add_argument("cliente"); x.add_argument("args", nargs="*")
     x = sub.add_parser("config"); x.add_argument("cliente"); x.add_argument("clave"); x.add_argument("valor")
@@ -384,6 +405,8 @@ def main(argv=None) -> int:
                                                     + (["--origen", a.origen] if a.origen else [])))
         elif a.cmd == "mejora":
             print(_cargar("hseo_mejoras").proponer(a.rama))
+        elif a.cmd == "cuaderno" and a.accion == "contadores":
+            print(_cargar("hseo_contadores").texto())
         elif a.cmd == "cuaderno":
             print(f"📓 Cuaderno del método: {_cargar('hseo_cuaderno').apuntar()}")
         elif a.cmd == "vigencia":
@@ -429,7 +452,7 @@ def main(argv=None) -> int:
             T = _cargar("hseo_tandas")
             if a.accion in ("lanzar", "veredicto") and not a.id:
                 raise Rechazo(f"uso: hseo tanda {a.accion} <cliente> <id>")
-            sys.exit(T.main([a.accion, a.cliente] + ([a.id] if a.id else [])))
+            sys.exit(T.main([a.accion, a.cliente] + ([a.id] if a.id else []) + (["--forzar", a.forzar] if a.forzar is not None else [])))
         elif a.cmd == "wiki":
             WK = _cargar("hseo_wiki")
             if a.accion == "sembrar":
@@ -457,6 +480,7 @@ def main(argv=None) -> int:
             if HC.por_telegram(a.cliente):
                 for l in avisos:
                     print(l)
+                    _cargar("hseo_contadores").aviso("incidencia", a.cliente, "telegram")
         elif a.cmd == "parte" and not (a.enviar or a.no_guardar):   # consulta: el último enviado, sin tocar nada
             print(_cargar("hseo_parte").ver(a.cliente))
         elif a.cmd == "parte" and a.enviar and not a.rehacer and _cargar("hseo_parte").hecho_hoy(a.cliente):
@@ -473,7 +497,7 @@ def main(argv=None) -> int:
                         f"\n  Para la {i}: PROPUESTA {p['codigo']}" for i, p in enumerate(parte.get("propuestas") or [], 1)),
                         HC._html(f"Parte de la semana · {parte['nombre']}", PA.texto(parte), bot), tipo="parte")
             if a.no_guardar or HC.por_telegram(a.cliente):
-                print(PA.texto(parte))
+                print(PA.vista_previa(a.cliente, parte) if a.no_guardar else PA.texto(parte))
         elif a.cmd == "seguir":
             sg = _cargar("hseo_seguir").apuntar(a.cliente, a.objetivo, " ".join(a.texto), quien())
             print(f"📌 Apuntado ({sg['id']}): cuando se cierre la puerta de {sg['encargo'] or sg['puerta']} te llega un aviso para hacerlo")
@@ -498,6 +522,8 @@ def main(argv=None) -> int:
                 print(f"↩ {slug}/{eid}: vuelve a {desde} (la verificación pidió cambios)")
         elif a.cmd == "reintentar":
             reintentar(a.cliente, a.encargo, a.etapa)
+            # a mano (o por un agente): el reintento automático de la vigilancia llama a reintentar() sin pasar por aquí
+            _cargar("hseo_contadores").intervencion("reintentar", a.cliente, f"{a.encargo} {a.etapa}", quien=quien())
             print(f"🔁 {a.etapa} vuelve a la cola ({a.encargo})")
         elif a.cmd == "datos":
             D = _cargar("hseo_datos")
@@ -522,7 +548,7 @@ def main(argv=None) -> int:
         elif a.cmd == "alta":
             print(alta(a.slug, a.dominio, a.estado, a.nombre, a.idiomas, a.correo))
         elif a.cmd == "preguntas":
-            print(guardar_preguntas(a.cliente, sys.stdin.read()))
+            print(guardar_preguntas(a.cliente, "" if a.accion == "listar" else sys.stdin.read(), a.accion))
         elif a.cmd == "mcp":
             sys.exit(_cargar("hseo_mcp").main([a.accion, a.cliente] + a.args))
         elif a.cmd == "config":

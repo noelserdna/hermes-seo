@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import importlib.util
+import json
 import os
 import re
 import sys
@@ -125,7 +126,42 @@ def es_nuestro(netloc: str, dominio: str) -> bool:
 
 
 def leer_preguntas(archivo: Path) -> list:
-    import re
+    """Solo los textos, en el orden del archivo (forma antigua). Las herramientas de IA usan preguntas_con_id."""
     if not archivo.exists():
         fallar(f"no encuentro el archivo de preguntas {archivo} (una por línea, numeradas «1. …»; o usa --preguntas)", 2)
     return [m.group(1).strip() for m in re.finditer(r"^\d+\.\s+(.+)$", archivo.read_text(), re.M)]
+
+
+def preguntas_con_id(archivo: Path, numerar: bool = False, prefijo: str = "") -> list:
+    """[{id, texto, etiquetas}]: el número escrito delante de cada pregunta es su id (no su posición), así que añadir
+    o quitar una no mueve las demás. Con numerar=True (el archivo de la web, no uno pasado con --preguntas), las que
+    estén escritas sin número reciben el suyo ahí mismo, una vez. Un id repetido para la herramienta (código 2)."""
+    if not archivo.exists():
+        fallar(f"no encuentro el archivo de preguntas {archivo} (una por línea, numeradas «1. …»; o usa --preguntas)", 2)
+    IA = cargar("hseo_ia")
+    try:
+        if numerar and (n := IA.numerar(archivo)):
+            print(f"preguntas sin número que han recibido el suyo en {archivo}: {n}", file=sys.stderr)
+        return IA.leer_preguntas(archivo)
+    except B.Rechazo as e:
+        fallar(str(e), 2, prefijo)
+
+
+def filas_previas(salida: Path, clave_filas: str = "filas") -> dict:
+    """Para --reanudar: las filas buenas de una salida anterior, por (id, repetición); las de antes de los ids, por
+    (texto de la pregunta, repetición), que es lo único que las identifica sin duda."""
+    previas = {}
+    try:
+        filas = json.loads(salida.read_text()).get(clave_filas, [])
+    except (OSError, ValueError):
+        return previas
+    for f in filas:
+        if isinstance(f, dict) and "error" not in f and str(f.get("respuesta", "")).strip():
+            previas[(f["id"] if "id" in f else str(f.get("pregunta")), f.get("repeticion"))] = f
+    return previas
+
+
+def fila_previa(previas: dict, pregunta: dict, n: int, rep: int):
+    """La fila ya respondida de esa pregunta y repetición (con su id y su posición de ahora), o None."""
+    f = previas.get((pregunta["id"], rep)) or previas.get((pregunta["texto"], rep))
+    return {**f, "n": n, "id": pregunta["id"]} if f else None

@@ -10,7 +10,8 @@ demasiado rápido (429) espera lo que diga Retry-After (o 20/60/120 s) y reinten
 --reanudar completa la salida que ya exista (solo pregunta lo que falte o falló): no se paga dos veces.
 
 De cliente.json lee mercados[0].pais (ubicación aproximada del buscador).
-Preguntas por defecto: clientes/<slug>/preguntas-decision.md (líneas numeradas «1. …»).
+Preguntas por defecto: clientes/<slug>/preguntas-decision.md (líneas numeradas «1. …»; el número es el id de la
+pregunta y va en cada fila como «id»; «n» sigue siendo su posición en el archivo).
 Modelo: --modelo, o el primero de cliente.json → ia.modelos.chatgpt, o gpt-5.5. Para comparar con lo que ve quien
 usa ChatGPT gratis, lánzalo otra vez con el modelo de la versión gratuita (p. ej. --modelo gpt-5.6-luna).
 Salida por defecto: clientes/<slug>/datos/ia/chatgpt-AAAA-MM-DD.json con el modelo principal;
@@ -156,11 +157,11 @@ def main():
     ap.add_argument("--via", choices=("api", "suscripcion"))
     x = ap.parse_args()
     cfg = H.cliente(x.cliente)
-    pais, _ = H.mercado_principal(cfg)
+    pais, idioma = H.mercado_principal(cfg)
     x.modelo = x.modelo or H.modelos_ia(cfg, "chatgpt", "gpt-5.5")[0]
     salida = Path(x.salida or x.salida_pos or H.salida_ia(x.cliente, cfg, "chatgpt", x.modelo, "gpt-5.5"))
     archivo = Path(x.preguntas) if x.preguntas else H.C.carpeta(x.cliente) / "preguntas-decision.md"
-    preguntas = H.leer_preguntas(archivo)
+    preguntas = H.preguntas_con_id(archivo, numerar=not x.preguntas, prefijo="CHATGPT_ERROR ")
     via = x.via or ((cfg.get("ia") or {}).get("chatgpt_via") if isinstance(cfg.get("ia"), dict) else None) or "api"
     if via == "suscripcion":
         k = token_suscripcion()
@@ -168,37 +169,37 @@ def main():
     else:
         k = H.clave(x.cliente, "OPENAI_API_KEY", "CHATGPT_ERROR ")
         api = H.url_base("HSEO_URL_OPENAI", "https://api.openai.com/v1")
-    previas = {}
-    if x.reanudar and salida.exists():
-        for f in json.loads(salida.read_text()).get("filas", []):
-            if "error" not in f and str(f.get("respuesta", "")).strip():
-                previas[(f["n"], f["repeticion"])] = f
+    previas = H.filas_previas(salida) if x.reanudar else {}
     filas, seguidos, motivo = [], 0, ""
-    for i, p in enumerate(preguntas, 1):
+    for i, q in enumerate(preguntas, 1):
+        p = q["texto"]
         for rep in range(1, x.repeticiones + 1):
-            if (i, rep) in previas:
-                filas.append(previas[(i, rep)])
+            fila = {"n": i, "id": q["id"], "pregunta": p, "repeticion": rep}
+            previa = H.fila_previa(previas, q, i, rep)
+            if previa:
+                filas.append(previa)
                 continue
             if motivo:   # se paró: lo que falta queda apuntado para --reanudar
-                filas.append({"n": i, "pregunta": p, "repeticion": rep, "error": f"no se preguntó ({motivo})"})
+                filas.append({**fila, "error": f"no se preguntó ({motivo})"})
                 continue
             try:
-                filas.append({"n": i, "pregunta": p, "repeticion": rep, **preguntar(api, k, x.modelo, pais, p, via == "suscripcion")})
+                filas.append({**fila, **preguntar(api, k, x.modelo, pais, p, via == "suscripcion")})
                 seguidos = 0
             except SinSaldo as e:
                 motivo = str(e)
-                filas.append({"n": i, "pregunta": p, "repeticion": rep, "error": motivo})
+                filas.append({**fila, "error": motivo})
             except Exception as e:  # noqa: BLE001 — se apunta y se sigue
                 seguidos += 1
-                filas.append({"n": i, "pregunta": p, "repeticion": rep,
-                              "error": H.tapar(f"{type(e).__name__}: {str(e)[:200]}")})
+                filas.append({**fila, "error": H.tapar(f"{type(e).__name__}: {str(e)[:200]}")})
                 if seguidos >= 3:
                     motivo = "3 fallos seguidos"
             if x.pausa and not motivo:
                 time.sleep(x.pausa)
     salida.parent.mkdir(parents=True, exist_ok=True)
-    salida.write_text(json.dumps({"modelo": x.modelo, "via": via, "cliente": x.cliente, "pais": pais,
-                                  "fecha": time.strftime("%Y-%m-%d"), "filas": filas}, ensure_ascii=False, indent=1))
+    # la cabecera dice cómo se preguntó: dos rondas con otro modelo, vía, país o idioma no se comparan
+    salida.write_text(json.dumps({"modelo": x.modelo, "via": via, "cliente": x.cliente, "pais": pais, "idioma": idioma,
+                                  "repeticiones": x.repeticiones, "fecha": time.strftime("%Y-%m-%d"), "filas": filas},
+                                 ensure_ascii=False, indent=1))
     ok = sum("error" not in f and bool(f.get("respuesta", "").strip()) for f in filas)
     if motivo.startswith(("sin saldo", "límite de uso")):
         que = "sin saldo" if motivo.startswith("sin saldo") else "límite de la suscripción"

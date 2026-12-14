@@ -74,8 +74,13 @@ def _db(slug: str) -> sqlite3.Connection:
         posicion REAL, PRIMARY KEY (fecha, pais));
       CREATE TABLE IF NOT EXISTS gsc_dispositivo (fecha TEXT, dispositivo TEXT, clics REAL, impresiones REAL, ctr REAL,
         posicion REAL, PRIMARY KEY (fecha, dispositivo));
+      CREATE TABLE IF NOT EXISTS gsc_cobertura (fecha TEXT PRIMARY KEY, impresiones_filas REAL, impresiones_totales REAL,
+        filas INTEGER, cortado INTEGER, marcado INTEGER);
     """)
     return con
+
+
+TOPE_FILAS = 100   # filas de consulta×página que guarda `guardar-gsc` por día
 
 
 def actualizar(slug: str) -> int:
@@ -92,6 +97,13 @@ def actualizar(slug: str) -> int:
             t = datos.get("totales") or {}
             con.execute("INSERT OR REPLACE INTO gsc_dia VALUES (?,?,?,?,?)", (fecha, _num(t, "clics", "clicks"),
                         _num(t, "impresiones", "impressions"), _num(t, "ctr"), _num(t, "posicion", "position")))
+            # cuánto no se ve: las filas de consulta×página son una muestra (tope de filas al día y consultas anónimas
+            # que Google no enseña). Los ficheros antiguos no llevan la marca «cortado»: se deduce del número de filas
+            cp = datos.get("consulta_pagina") or []
+            marcado = isinstance(datos.get("cortado"), bool)
+            con.execute("INSERT OR REPLACE INTO gsc_cobertura VALUES (?,?,?,?,?,?)", (
+                fecha, sum(_num(r, "impresiones", "impressions") for r in cp), _num(t, "impresiones", "impressions"), len(cp),
+                int(datos["cortado"] if marcado else len(cp) >= TOPE_FILAS), int(marcado)))
             con.execute("DELETE FROM gsc_consulta WHERE fecha = ?", (fecha,))
             for r in datos.get("consulta_pagina") or []:
                 con.execute("INSERT OR REPLACE INTO gsc_consulta VALUES (?,?,?,?,?,?,?)", (
@@ -340,8 +352,8 @@ def _suma(con, desde: str, hasta: str, pagina: str | None = None) -> dict:
             "posicion": round(pos, 1) if pos else None, "dias": dias}
 
 
-# CTR de referencia por posición (orientativo, mezcla de escritorio y móvil). Con pocos clics no se puede estimar la
-# curva propia de la web: se usa esta hasta que la web pase de ~500 clics en el periodo.
+# CTR de referencia por posición (orientativo, mezcla de escritorio y móvil). Es la única que se usa: la curva propia
+# de cada web no se calcula (ninguna tiene clics para estimarla), y `resumen()` lo dice tal cual en `curva_ctr`.
 CURVA_REFERENCIA = {1: 0.28, 2: 0.15, 3: 0.10, 4: 0.07, 5: 0.05, 6: 0.04, 7: 0.03, 8: 0.025, 9: 0.02, 10: 0.017}
 
 
@@ -425,6 +437,54 @@ def preguntas(slug: str, dias: int = 28, limite: int = 30, con=None) -> list:
     return sorted(out, key=lambda f: f["impresiones"], reverse=True)[:limite]
 
 
+# Página que sube sola: no se propone tocarla (no se arregla lo que funciona, y un cambio encima no se podría medir).
+# Relativo y absoluto a la vez, para que pasar de 1 clic a 2 no cuente.
+SUBE_FACTOR = 1.5   # ≥ +50 % de clics frente al periodo anterior
+SUBE_CLICS = 5      # y ≥ +5 clics
+
+
+def suben(slug: str, dias: int = 28, con=None) -> list:
+    """Páginas con ≥ +50 % y ≥ +5 clics en los últimos N días frente a los N anteriores. Lista vacía si el periodo
+    anterior no es comparable (menos del 90 % de los días): con una web recién llegada todo «sube»."""
+    propia = con is None
+    con = con or _db(slug)
+    try:
+        fin = _ultimo(con)
+        if not fin:
+            return []
+        ini = fin - timedelta(days=dias - 1)
+        a0 = ini - timedelta(days=dias)
+        d_ahora = _suma(con, ini.isoformat(), fin.isoformat())["dias"]
+        d_antes = _suma(con, a0.isoformat(), (ini - timedelta(days=1)).isoformat())["dias"]
+        if not d_ahora or d_antes < 0.9 * d_ahora:
+            return []
+        out = []
+        for url, ahora_, antes in con.execute(
+                "SELECT MAX(pagina), SUM(CASE WHEN fecha >= ? THEN clics ELSE 0 END), SUM(CASE WHEN fecha < ? THEN clics ELSE 0 END) "
+                "FROM gsc_pagina WHERE fecha BETWEEN ? AND ? GROUP BY rtrim(pagina,'/')",
+                (ini.isoformat(), ini.isoformat(), a0.isoformat(), fin.isoformat())):
+            ahora_, antes = int(ahora_ or 0), int(antes or 0)
+            if ahora_ - antes >= SUBE_CLICS and ahora_ >= SUBE_FACTOR * antes:
+                out.append({"pagina": url, "clics": ahora_, "clics_antes": antes})
+        return sorted(out, key=lambda p: p["clics"] - p["clics_antes"], reverse=True)
+    finally:
+        if propia:
+            con.close()
+
+
+def cobertura_consultas(con, desde: str, hasta: str) -> dict:
+    """Qué parte de las impresiones cubren las consultas que se ven (filas de consulta×página ÷ total sin dimensiones).
+    El resto son consultas anónimas que Google no enseña y, los días «cortados», filas que no cupieron en el tope.
+    Al agrupar por página Google cuenta una impresión por cada página propia que sale: puede pasar de 100 (se topa)."""
+    filas, total, n, cortados, inferidos = con.execute(
+        "SELECT COALESCE(SUM(impresiones_filas),0), COALESCE(SUM(impresiones_totales),0), COUNT(*), COALESCE(SUM(cortado),0), "
+        "COALESCE(SUM(CASE WHEN cortado AND NOT marcado THEN 1 ELSE 0 END),0) FROM gsc_cobertura WHERE fecha BETWEEN ? AND ?",
+        (desde, hasta)).fetchone()
+    return {"impresiones_filas": int(filas), "impresiones_totales": int(total),
+            "porcentaje": min(100, round(filas / total * 100)) if total else None,
+            "dias": int(n), "dias_cortados": int(cortados), "dias_corte_deducido": int(inferidos), "tope_filas": TOPE_FILAS}
+
+
 def resumen(slug: str, dias: int = 28) -> dict:
     con = _db(slug)
     fin = _ultimo(con)
@@ -462,7 +522,8 @@ def resumen(slug: str, dias: int = 28) -> dict:
            "serie": serie, "pagina_dos": cerca, "lejos": lejos, "paginas": paginas, "bajo_ctr": bajo[:10],
            "paises": _grupo(con, "gsc_pais", "pais", a, b, 10), "dispositivos": _grupo(con, "gsc_dispositivo", "dispositivo", a, b, 5),
            "marca": marca, "preguntas": preguntas(slug, dias, 20, con),
-           "curva_ctr": "propia" if ahora_["clics"] >= 500 else "referencia (pocos clics para estimar la propia)"}
+           "suben": suben(slug, dias, con), "cobertura_consultas": cobertura_consultas(con, a, b),
+           "curva_ctr": "referencia (genérica por posición; la propia de la web no se calcula)"}
     con.close()
     return out
 

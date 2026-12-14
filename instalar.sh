@@ -118,6 +118,14 @@ if ! existe seo-estacion; then
   copiar_modelo seo-estacion
 fi
 carta seo-estacion
+# La estación no investiga ni escribe: ejecuta la orden de la tarjeta y la mueve según el JSON del resultado. No necesita
+# el modelo del perfil principal (lo heredaba al crearse): en cada instalación se le pone el más barato de su proveedor.
+# seo.json → modelo_estacion lo cambia (alias o id); «-» deja el que tenga. Con otro proveedor no se toca nada.
+MODELO_ESTACION=$(HERMES_SEO_HOME="$HSEO" python3 "$ARNES/plugin/hermes-seo/hseo_modelos.py" estacion 2>/dev/null || true)
+if [ -n "$MODELO_ESTACION" ]; then
+  "$HERMES" -p seo-estacion config set model.default "$MODELO_ESTACION" >/dev/null 2>&1 \
+    || echo "AVISO: no pude poner el modelo $MODELO_ESTACION a seo-estacion"
+fi
 "$HERMES" -p seo-estacion tools disable web browser image_gen tts computer_use cronjob delegation code_execution connections memory >/dev/null 2>&1 || true
 # Hermes corta los comandos en primer plano a los 420 s salvo que el perfil suba TERMINAL_MAX_FOREGROUND_TIMEOUT
 # (en .env) y timeouts.tools.*: sin esto, una etapa de Claude de más de 7 min se pierde (pasó con el caso, 14-11).

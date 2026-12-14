@@ -189,6 +189,7 @@ def encolar(slug: str, asunto: str, texto: str, html_: str = "", en_respuesta_a:
          "in_reply_to": en_respuesta_a, "creado": B.ahora()}
     f = _dir() / "salida" / f"{int(time.time() * 1000)}-{secrets.token_hex(3)}.json"
     B.escribir(f, m)
+    _cargar("hseo_contadores").aviso(tipo, slug, "correo")   # cuántos avisos recibe la persona (hseo cuaderno contadores)
     return f
 
 
@@ -311,6 +312,11 @@ def enviar_puerta(p: dict) -> dict:
     texto = (f"{p['titulo']}\n\n{p['texto']}{aviso}\n\nPara decidir, responde con UNA de estas líneas (o usa los botones):\n"
              + "\n".join(f"  {('PUBLICAR' if v == 'acepto' and p['tipo'] in ('publicar', 'cambio-tecnico') else {'acepto': 'APROBAR', 'cambios': 'CAMBIOS', 'algunas': 'APROBAR'}.get(v, 'DESCARTAR'))} {c}"
                          for v, c in cod.items() if v != "deshacer"))
+    # El correo sale de una dirección que solo envía, con Reply-To al buzón (correo/worker.js). Casi todos los programas
+    # lo respetan; alguno responde al remitente y el correo rebota (pasó el 03-12-2026 con un conector de Gmail).
+    buzon = conf().get("HSEO_CORREO_BUZON", "")
+    if buzon:
+        texto += f"\n\nLa respuesta tiene que ir a {buzon}: si tu programa de correo pone otra dirección, cámbiala (la que envía no recibe)."
     # asunto único por puerta: con el mismo asunto Gmail junta la puerta nueva con las viejas y se pulsa un botón que ya no vale
     try:   # en la hora de la web, no la del servidor (UTC)
         from zoneinfo import ZoneInfo

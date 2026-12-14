@@ -31,6 +31,8 @@ aprueba cartera "$(c 'hseo config web competidores "[\"a.com\"]"')" "coordinador
 t 2 cartera "$(c 'hseo jev modo auto web')" "coordinadora: hseo jev ya no existe"
 aprueba cartera "$(c 'hseo modelos perfil calidad')" "coordinadora: cambiar modelos pide aprobación"
 aprueba cartera "$(c 'hseo pausar todo')" "coordinadora: pausar pide aprobación"
+aprueba cartera "$(c 'hseo tanda lanzar web T1 --forzar "prisa"')" "coordinadora: forzar una tanda con el freno de Google pide aprobación"
+t 0 cartera "$(c 'hseo tanda proponer web')" "coordinadora: proponer una tanda no pide aprobación"
 aprueba cartera "$(c 'hseo lanzar web articulo --param tema=x --excepcion')" "coordinadora: una excepción pide aprobación"
 aprueba cartera "$(c 'hseo lanzar web visibilidad-ia')" "coordinadora: una pipeline con coste externo pide aprobación"
 t 2 cartera "$(c 'hseo decidir g123 acepto')" "nunca: decidir una puerta (no existe)"

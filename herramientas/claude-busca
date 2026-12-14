@@ -3,14 +3,22 @@
 sesión de la cuenta) y guarda las respuestas tal cual. Es la mitad Claude de la prueba de visibilidad en IA.
 
 Uso: claude-busca --cliente <slug> [--salida <salida.json>] [--repeticiones 2] [--preguntas <archivo.md>]
-                  [--modelo <alias o id>]
+                  [--modelo <alias o id>] [--reanudar]
 
-Preguntas por defecto: clientes/<slug>/preguntas-decision.md (líneas numeradas «1. …»).
+Si Claude responde que se ha agotado el límite de uso de la cuenta, para en esa llamada (código 3, CLAUDE_ERROR límite
+de uso); tras 3 fallos seguidos de cualquier otra clase, también para (código 1). Lo que no se preguntó queda apuntado.
+--reanudar completa la salida que ya exista (solo pregunta lo que falte o falló): no se gasta dos veces. El nombre de
+la salida lleva la fecha del día: para reanudar otro día, pasa la de la ronda con --salida.
+
+Preguntas por defecto: clientes/<slug>/preguntas-decision.md (líneas numeradas «1. …»; el número es el id de la
+pregunta y va en cada fila como «id»; «n» sigue siendo su posición en el archivo).
 Modelo: --modelo, o el primero de cliente.json → ia.modelos.claude, o sonnet (el de la versión gratuita de claude.ai).
 Salida por defecto: clientes/<slug>/datos/ia/claude-AAAA-MM-DD.json con el modelo principal;
 con otro, claude-<modelo>-AAAA-MM-DD.json.
 Sesión: CLAUDE_CODE_OAUTH_TOKEN en secretos.env (si no está, la sesión de Claude Code de la máquina). Nunca se imprime.
 Ejecutable: CLAUDE_BIN o `claude` en el PATH (o ~/.npm-global/bin/claude).
+La cabecera de la salida guarda modelo, vía (claude-code), idioma y fecha; el país va vacío: a Claude Code no se le
+puede fijar desde dónde busca.
 Última línea: CLAUDE_OK <n respuestas> | CLAUDE_ERROR <motivo> (código 1 si falta alguna respuesta).
 """
 import importlib.util
@@ -29,6 +37,16 @@ INSTRUCCION = ("Answer the user's question as you normally would, in the user's 
                "At the end, list the URLs you relied on, one per line, under a line that says SOURCES:")
 
 
+# Lo que dice Claude Code cuando la cuenta se ha quedado sin uso (límite de 5 horas, semanal, de un modelo o saldo):
+# seguir preguntando solo repite el fallo. Un «rate limit» suelto no entra aquí: cuenta como fallo normal.
+SIN_CUOTA = re.compile(r"usage limit|limit reached|hit your (\w+ )?limit|limit will reset|out of (extra )?usage|"
+                       r"credit balance|insufficient|quota", re.I)
+
+
+class SinCuota(Exception):
+    pass
+
+
 def binario() -> str:
     for b in (os.environ.get("CLAUDE_BIN"), shutil.which("claude"), str(Path.home() / ".npm-global/bin/claude")):
         if b and Path(b).exists():
@@ -40,9 +58,17 @@ def preguntar(exe: str, env: dict, modelo: str, pregunta: str) -> dict:
     r = subprocess.run([exe, "-p", pregunta, "--output-format", "json", "--model", modelo, "--max-turns", "12",
                         "--allowedTools", "WebSearch,WebFetch", "--append-system-prompt", INSTRUCCION],
                        capture_output=True, text=True, timeout=600, env=env, cwd=str(Path.home()))
-    datos = json.loads(r.stdout or "{}")
+    try:
+        datos = json.loads(r.stdout or "{}")
+    except ValueError:   # sin JSON (p. ej. un aviso de límite en texto): el motivo es lo que haya dicho
+        datos = {"is_error": True, "result": (r.stdout or r.stderr or "").strip()}
+    if not isinstance(datos, dict):
+        datos = {"is_error": True, "result": str(datos)}
     if datos.get("is_error") or r.returncode != 0:
-        raise RuntimeError((datos.get("result") or r.stderr or "")[:200])
+        motivo = str(datos.get("result") or r.stderr or "")[:200]
+        if SIN_CUOTA.search(motivo):
+            raise SinCuota(motivo)
+        raise RuntimeError(motivo)
     texto = datos.get("result") or ""
     citas = re.findall(r"https?://[^\s)\]>\"']+", texto.split("SOURCES:")[-1] if "SOURCES:" in texto else texto)
     return {"respuesta": texto, "citas": sorted(set(c.rstrip(".,;") for c in citas)), "coste_usd": datos.get("total_cost_usd")}
@@ -54,12 +80,14 @@ def main():
     ap.add_argument("--repeticiones", type=int, default=2)
     ap.add_argument("--preguntas")
     ap.add_argument("--modelo")
+    ap.add_argument("--reanudar", action="store_true")
     x = ap.parse_args()
     cfg = H.cliente(x.cliente)
     x.modelo = x.modelo or H.modelos_ia(cfg, "claude", "sonnet")[0]
     salida = Path(x.salida or H.salida_ia(x.cliente, cfg, "claude", x.modelo, "sonnet"))
     archivo = Path(x.preguntas) if x.preguntas else H.C.carpeta(x.cliente) / "preguntas-decision.md"
-    preguntas = H.leer_preguntas(archivo)
+    preguntas = H.preguntas_con_id(archivo, numerar=not x.preguntas, prefijo="CLAUDE_ERROR ")
+    _, idioma = H.mercado_principal(cfg)
     exe = binario()
     if not exe:
         H.fallar("no encuentro Claude Code (claude)", 3, "CLAUDE_ERROR ")
@@ -69,18 +97,40 @@ def main():
     if tok:
         env["CLAUDE_CODE_OAUTH_TOKEN"] = tok
         H._CLAVES_VISTAS.append(tok)
-    filas = []
-    for i, p in enumerate(preguntas, 1):
+    previas = H.filas_previas(salida) if x.reanudar else {}
+    filas, seguidos, motivo, sin_cuota = [], 0, "", False
+    for i, q in enumerate(preguntas, 1):
+        p = q["texto"]
         for rep in range(1, x.repeticiones + 1):
+            fila = {"n": i, "id": q["id"], "pregunta": p, "repeticion": rep}
+            previa = H.fila_previa(previas, q, i, rep)
+            if previa:
+                filas.append(previa)
+                continue
+            if motivo:   # se paró: lo que falta queda apuntado para --reanudar
+                filas.append({**fila, "error": f"no se preguntó ({motivo})"})
+                continue
             try:
-                filas.append({"n": i, "pregunta": p, "repeticion": rep, **preguntar(exe, env, x.modelo, p)})
+                filas.append({**fila, **preguntar(exe, env, x.modelo, p)})
+                seguidos = 0
+            except SinCuota as e:
+                motivo, sin_cuota = "límite de uso de la cuenta de Claude", True
+                filas.append({**fila, "error": H.tapar(f"{motivo}: {str(e)[:200]}")})
             except Exception as e:  # noqa: BLE001 — se apunta y se sigue
-                filas.append({"n": i, "pregunta": p, "repeticion": rep,
-                              "error": H.tapar(f"{type(e).__name__}: {str(e)[:200]}")})
+                seguidos += 1
+                filas.append({**fila, "error": H.tapar(f"{type(e).__name__}: {str(e)[:200]}")})
+                if seguidos >= 3:
+                    motivo = "3 fallos seguidos"
     salida.parent.mkdir(parents=True, exist_ok=True)
-    salida.write_text(json.dumps({"modelo": x.modelo, "cliente": x.cliente, "fecha": time.strftime("%Y-%m-%d"),
+    # la cabecera dice cómo se preguntó: dos rondas con otro modelo, vía, país o idioma no se comparan
+    salida.write_text(json.dumps({"modelo": x.modelo, "via": "claude-code", "cliente": x.cliente, "pais": None,
+                                  "idioma": idioma, "repeticiones": x.repeticiones, "fecha": time.strftime("%Y-%m-%d"),
                                   "filas": filas}, ensure_ascii=False, indent=1))
     ok = sum("error" not in f and bool(f.get("respuesta", "").strip()) for f in filas)
+    if sin_cuota:
+        print(f"CLAUDE_ERROR límite de uso: {ok} respuestas de {len(filas)} en {salida} "
+              "(espera a que se renueve el límite y usa --reanudar)")
+        sys.exit(3)
     if ok < len(filas):
         print(f"CLAUDE_ERROR incompleto: {ok} respuestas de {len(filas)} en {salida}")
         sys.exit(1)

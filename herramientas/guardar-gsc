@@ -5,7 +5,10 @@ Uso: guardar-gsc --cliente <slug> [--desde AAAA-MM-DD] [--salida <carpeta>]
 
 Un archivo por día en clientes/<slug>/datos/gsc/AAAA-MM-DD.json (o en --salida) con los totales y las filas de
 consulta×página (hasta 100), página, país y dispositivo. Salta los días ya guardados y los que aún no tienen
-datos finales (Google va 2-3 días por detrás). Sin --desde empieza en el día guardado más antiguo (rellena
+datos finales (Google va 2-3 días por detrás). Los totales salen de una consulta sin dimensiones (así los calcula el
+servidor MCP, comprobado en su código el 14-12-2026; queda apuntado en `totales_origen`), y `cortado` dice si las
+filas de consulta×página llegaron al tope: ese día hay consultas que no se guardaron (`pagina_cortada`, lo mismo
+para las páginas). Con eso el resumen calcula qué parte de las impresiones cubren las consultas visibles. Sin --desde empieza en el día guardado más antiguo (rellena
 huecos) o, si no hay ninguno, 30 días antes del último día con datos.
 
 Habla JSON-RPC (MCP Streamable HTTP) con un servidor MCP de Search Console que tenga la tool
@@ -32,6 +35,7 @@ _s = importlib.util.spec_from_file_location("hseo_herramientas", Path(__file__).
 H = importlib.util.module_from_spec(_s); sys.modules["hseo_herramientas"] = H; _s.loader.exec_module(H)
 
 ERR = "GSC_ERROR "
+LIMITE = 100   # filas por día de consulta×página y de página
 
 
 class Cliente:
@@ -59,7 +63,7 @@ class Cliente:
             raise RuntimeError(datos["error"].get("message"))
         return datos["result"]
 
-    def rendimiento(self, dia, agrupar, limite=100):
+    def rendimiento(self, dia, agrupar, limite=LIMITE):
         r = self.rpc("tools/call", {"name": "rendimiento_busqueda", "arguments": {
             "siteUrl": self.sitio, "fechaInicio": dia, "fechaFin": dia, "agruparPor": agrupar, "limite": limite,
             "comparar": "ninguno"}})
@@ -97,6 +101,13 @@ def leer_token(perfil, nombre):
 
 def filas(res):
     return [{**f["claves"], **f["actual"]} for f in res.get("filas", [])]
+
+
+def cortado(res, limite=LIMITE):
+    """¿Se quedaron filas fuera? Lo dice el servidor (`hayMasFilas`); si no lo trae, se deduce de haber llegado al tope."""
+    if isinstance(res.get("hayMasFilas"), bool):
+        return res["hayMasFilas"]
+    return len(res.get("filas", [])) >= limite
 
 
 def main():
@@ -139,11 +150,13 @@ def main():
         if not archivo.exists():
             d = str(dia)
             consulta_pagina = c.rendimiento(d, ["query", "page"])
+            pagina = c.rendimiento(d, ["page"])
             datos = {
                 "dia": d, "sitio": sitio, "guardado": dt.datetime.now().isoformat(timespec="seconds"),
-                "totales": consulta_pagina.get("totales"),
+                "totales": consulta_pagina.get("totales"), "totales_origen": "sin-dimensiones",
+                "cortado": cortado(consulta_pagina), "pagina_cortada": cortado(pagina),
                 "consulta_pagina": filas(consulta_pagina),
-                "pagina": filas(c.rendimiento(d, ["page"])),
+                "pagina": filas(pagina),
                 "pais": filas(c.rendimiento(d, ["country"], 50)),
                 "dispositivo": filas(c.rendimiento(d, ["device"], 10)),
             }

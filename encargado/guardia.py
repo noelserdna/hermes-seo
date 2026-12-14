@@ -179,6 +179,9 @@ def orden_hseo(args: list) -> str | None:
         if sub == "aterrizaje" and args[1:2] in (["omitir"], ["empezar"]):
             APROBAR.append(f"hseo {' '.join(args)[:200]}")
             return None
+        if sub == "tanda" and "--forzar" in args:   # saltarse el freno de Google lo decide la persona
+            APROBAR.append(f"Lanzar una tanda de {cli} con una actualización de Google anunciada o en curso: hseo {' '.join(args)[:200]}")
+            return None
         if sub == "lanzar":
             pos = [a for a in args[1:] if not a.startswith("--")]
             if "--excepcion" in args:

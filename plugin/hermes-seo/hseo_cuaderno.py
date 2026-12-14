@@ -107,7 +107,7 @@ def cifras(dias: int = 7) -> dict:
             "puertas": dict(puertas), "verbos": dict(verbos),
             "decidir_mediana_h": round(statistics.median(decidir_s) / 3600, 1) if decidir_s else None,
             "incidencias": dict(incid), "resueltas_solas": resueltas_solas, "correos": dict(correos),
-            "webs": webs, "costes_por_perfil": costes(dias)}
+            "webs": webs, "costes_por_perfil": costes(dias), "contadores": _cargar("hseo_contadores").desde(desde)}
 
 
 def _md(c: dict) -> str:
@@ -119,6 +119,8 @@ def _md(c: dict) -> str:
           f"- Tiempo hasta decidir (mediana): {c['decidir_mediana_h'] if c['decidir_mediana_h'] is not None else '—'} h",
           f"- Incidencias: {json.dumps(c['incidencias'], ensure_ascii=False)} · arregladas solas: {c['resueltas_solas']}",
           f"- Correos enviados: {json.dumps(c['correos'], ensure_ascii=False)}",
+          "- Intervenciones del operador: {intervenciones} ({forzadas} con --forzar; {del_operador} de una persona) · "
+          "avisos a la persona: {avisos}".format(**c["contadores"]),
           "", "## Coste por web (etapas)"]
     l += [f"- {w}: {v['etapas']} etapas, {v['usd']} $" for w, v in c["webs"].items()]
     l += ["", "## Coste por perfil (sesiones de Hermes, estimado)"]

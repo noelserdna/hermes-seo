@@ -4,13 +4,21 @@
 #
 #   executors/hermes.sh <carpeta> <nombre> <prompt> <modelo|""> <perfil> <skill>
 #
-# Última línea de stdout: JSON {outcome: done|failed|busy, reason, run, session_id, cost_usd, minutes}
+# Última línea de stdout: JSON {outcome: done|failed|scheduled|busy, reason, run, session_id, cost_usd, minutes, reset_at}
 set -uo pipefail
 DIR=$(cd "$1" && pwd); NOMBRE=$2; PROMPT=$3; MODELO=${4:-}; PERFIL=${5:?perfil}; SKILL=${6:-}
+H="${HERMES_SEO_HOME:-$HOME/.hermes/hermes-seo}"
 RUN="$(date +%Y%m%d-%H%M%S)-$NOMBRE"
 EST="$DIR/.estado"; LOCK="$EST/lock"; mkdir -p "$EST/runs"
 OUT="$EST/runs/$RUN.txt"; ERR="$EST/runs/$RUN.err"; USO="$EST/runs/$RUN.json"
 salir() { local x=${3:-}; [ -n "$x" ] || x='{}'
+  if [ "$1" = scheduled ]; then   # cuota agotada: igual que claude.sh, todo espera hasta el reinicio (o 1 h si no se sabe).
+    # Sin esto el freno global (hseo_etapa lee cuota.json) no saltaba con las etapas de Hermes, que son casi todas.
+    local r; r=$(echo "$x" | jq -r '.reset_at // empty'); [ -n "$r" ] || r=$(( $(date +%s) + 3600 ))
+    mkdir -p "$H"
+    jq -n --arg r "$r" --arg m "$(echo "$x" | jq -r '.motivo // "cuota"')" --arg p "$PERFIL" \
+      '{reset_at: ($r|tonumber), motivo: $m, ejecutor: "hermes", perfil: $p}' > "$H/cuota.json"
+  fi
   jq -nc --arg o "$1" --arg r "$2" --arg run "$RUN" --argjson x "$x" '{outcome:$o, reason:$r, run:$run} + $x'; exit 0; }
 
 if ! mkdir "$LOCK" 2>/dev/null; then

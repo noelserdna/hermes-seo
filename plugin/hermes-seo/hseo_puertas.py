@@ -421,6 +421,10 @@ def _aplicar(puerta: dict, firma: str) -> str:
         E.guardar(slug, enc)
         if enc.get("estado") == "descartado":   # al descartar, aquí; al publicar, cuando el despliegue acaba bien
             _cargar("hseo_publicacion").limpiar_worktree(slug, eid)
+            try:   # una tanda cuyo encargo se descarta no se publicará nunca: no debe seguir reservando sus páginas
+                _cargar("hseo_tandas").cerrar_por_encargo(slug, eid)
+            except Exception:   # noqa: BLE001
+                pass
     return resultado
 
 
@@ -532,6 +536,9 @@ def decidir_local(gid: str, verbo: str, texto: str = "", forzar: str = "") -> di
         p = leer(gid)
         p["firmar_en"] = 0
         B.escribir(indice(gid), p)
+    # una persona ha tenido que meter la mano: cuenta para la línea de partida (hseo cuaderno contadores)
+    _cargar("hseo_contadores").intervencion("forzar" if forzar else "decidir-local", p.get("cliente", ""),
+                                            f"{gid} {verbo}" + (f": {forzar.strip()}" if forzar else ""), quien=usuario)
     return firmar(gid)
 
 

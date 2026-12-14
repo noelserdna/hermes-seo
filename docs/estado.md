@@ -313,3 +313,36 @@ solo si `vigencia.json` trae `recomendaciones > 0`. Se activa con `crons.vigenci
 - Falta: llevar el paquete
   al ordenador que graba, recibir la entrega (MP4, subtítulos, capítulos) y la puerta de publicar el vídeo.
 - Pruebas: `tests/video.sh`.
+
+## 14-12: tanda 0 del plan de mejoras (rama `mejoras-tanda0`, SIN instalar)
+
+Plan completo en `docs/plan-mejoras-2026-12/PLAN.md`. Esta tanda arregla lo que daba datos o avisos falsos:
+
+- **Visibilidad en IA, método 2** (`hseo_ia.py`, `*-busca`): la mención se busca en la prosa sin URL y con límites de
+  palabra; la cita, por host exacto; competidores por nombre o host; cifras por pregunta («x de 15») y acuerdo entre
+  repeticiones; Brave aparte (`brave`: top 3, 10 y 20); ronda con filas fallidas = «incompleta»; «no comparable»
+  también si cambia la vía, el país o el idioma. La cifra antigua queda en `menciona_metodo1`. El número escrito
+  delante de cada pregunta es su id y no se renumera (`hseo preguntas <web> añadir|listar`). `claude-busca` tiene
+  `--reanudar` y se para al primer fallo de cuota. Los ficheros de rondas antiguas se leen sin migrar.
+- **Tandas, método 2** (`hseo_tandas.py`): Poisson exacta, mínimos de 5 clics esperados y 200 impresiones, medida por
+  clics en `contenido` y `enlaces`, control «resto de la web» si el grupo de control tiene menos de 20 clics, una sola
+  ampliación de ventana. Las tandas creadas antes (T1-T3) dan los dos resultados, antiguo y nuevo, etiquetados. Una
+  tanda cuyo encargo se descarta se cierra sola.
+- **Freno de Google**: `tanda lanzar` se rechaza con una actualización anunciada, en curso o terminada hace menos de
+  7 días (salvo `--forzar "<motivo>"`, que pide aprobación de la persona); el parte no propone cambios de búsqueda
+  mientras tanto ni toca páginas que suben (≥ +50 % y ≥ +5 clics).
+- **Cuánto no se ve**: `guardar-gsc` marca el corte a 100 filas; el parte dice qué parte de las impresiones cubren las
+  consultas visibles. `hseo propuesta` admite una referencia estable (`p-xxxxxx`).
+- **Despliegue comprobado** (`hseo_publicacion.comprobar_publicado`): el silencio de 2 h ya no es «falló», es «sin
+  confirmar» (se vuelve a mirar cada 30 min hasta 72 h). `cambios.jsonl` se escribe al terminar el despliegue.
+- **Cuota**: `executors/hermes.sh` también escribe `cuota.json`; `seo-estacion` pasa a Haiku (`seo.json →
+  modelo_estacion`, `"-"` lo deja como esté); crons mensuales escalonados por web con el valor `"auto"`.
+- **Pequeños**: `hseo seguir` no salta con una puerta ya cerrada; `x-guardados.js` lee la página nueva de X (sin probar
+  contra X); contadores de intervenciones y avisos (`hseo cuaderno contadores`).
+
+Al instalar (con todo parado y reiniciando el gateway): poner `marca` (alias) e `ia.competidores` con nombre y dominio
+en los cuatro `cliente.json`; revisar que ningún `preguntas-decision.md` tenga números repetidos; decidir los días de
+`visibilidad-ia` y `revision-mensual` por web; regla de Email Routing para que `hermes@seo…` también reciba.
+
+Sin verificar: nada se ha probado en el servidor ni contra servicios reales, salvo el recuento de IA sobre las rondas
+reales del 01-12 (copiadas): las cifras de cita no cambian y Platzi aparece citado en 24 de 30 respuestas de Claude.

@@ -17,6 +17,11 @@ Lee publicacion.json del encargo (lo deja la etapa «preparar» o «aplicar-camb
               títulos y metas de páginas ya publicadas se aplica en vivo (seo_mcp); los demás cambios técnicos, entrega.
 
 Cada publicación queda en clientes/<web>/cambios.jsonl (clase, hipótesis, URL, fecha): de ahí sale el veredicto.
+Lo que se publica en el momento (entrega, WordPress, MCP, PR sin despliegue) se apunta al publicar; lo que lanza un
+despliegue se apunta cuando el despliegue TERMINA y con su resultado (cerrar_despliegue), nunca al lanzarlo.
+
+comprobar_publicado(urls, titulo) es la única comprobación de «esto está de verdad en la web» (200, sin noindex,
+canónica propia y, si se da, el título): la usa el despliegue y la puede usar cualquier otro módulo.
 """
 from __future__ import annotations
 
@@ -145,12 +150,12 @@ def markdown_a_html(md: str) -> str:
     return "\n".join(out)
 
 
-def _anotar_cambio(slug: str, eid: str, pub: dict, adaptador: str, resultado: str, firma: str) -> None:
+def _anotar_cambio(slug: str, eid: str, pub: dict, adaptador: str, resultado: str, firma: str, ts: str = "", **extra) -> None:
     B.anotar(C.carpeta(slug) / "cambios.jsonl", {
-        "id": f"c-{eid}", "ts": B.ahora(), "encargo": eid, "clase": pub.get("clase") or pub.get("tipo"),
+        "id": f"c-{eid}", "ts": ts or B.ahora(), "encargo": eid, "clase": pub.get("clase") or pub.get("tipo"),
         "hipotesis": pub.get("hipotesis", ""), "url": pub.get("url", ""),
         "urls": [c.get("url") for c in pub.get("cambios") or [] if c.get("url")], "adaptador": adaptador,
-        "resultado": resultado, "firma": firma})
+        "resultado": resultado, "firma": firma, **extra})
     try:
         _cargar("hseo_wiki").regenerar_cambios(slug)
     except Exception:   # noqa: BLE001 — la memoria nunca frena una publicación
@@ -264,9 +269,145 @@ def _desplegar(slug: str, eid: str, conf: dict, repo: Path, pr: str, env: dict |
     return resultado + " · despliegue lanzado"
 
 
-def estado_despliegue(slug: str, eid: str, max_horas: float = 2.0) -> dict | None:
+# ── ¿está de verdad en la web? ──────────────────────────────────────────────────────────────────────────────────────
+# Una sola función para todo el plugin. No decide nada: dice lo que ve. `lector(url) → {estado, url_final, cabeceras,
+# html}` se puede inyectar (las pruebas no tocan la red; con HSEO_SIN_RED el lector de verdad tampoco).
+COMPROBAR_MAX = 3   # páginas que se miran por publicación (cada una espera 8 s como mucho)
+
+
+def _leer_web(url: str, espera: int = 8) -> dict:
+    """La página tal como la sirve la web ahora. estado 0 = no se pudo mirar (sin red, tiempo agotado…)."""
+    if os.environ.get("HSEO_SIN_RED"):
+        return {"estado": 0, "error": "sin red (HSEO_SIN_RED)"}
+    req = urllib.request.Request(url, headers={"User-Agent": "hermes-seo/0.1", "Cache-Control": "no-cache"})
+    try:
+        with urllib.request.urlopen(req, timeout=espera) as r:
+            return {"estado": r.status, "url_final": r.geturl(), "cabeceras": {k.lower(): v for k, v in r.headers.items()},
+                    "html": r.read(600_000).decode("utf-8", "replace")}
+    except urllib.error.HTTPError as e:
+        return {"estado": e.code, "url_final": url, "cabeceras": {k.lower(): v for k, v in (e.headers or {}).items()}, "html": ""}
+    except Exception as e:   # noqa: BLE001  mirar nunca frena
+        return {"estado": 0, "error": str(e)[:120]}
+
+
+def _misma_pagina(a: str, b: str) -> bool:
+    """La misma dirección sin contar http/https, «www.», la barra final ni los parámetros."""
+    def n(u: str) -> tuple:
+        p = urllib.parse.urlsplit(str(u).strip())
+        return (p.hostname or "").lower().removeprefix("www."), (p.path or "/").rstrip("/") or "/"
+    return n(a) == n(b)
+
+
+def _atributo(etiqueta: str, nombre: str) -> str:
+    m = re.search(rf"""\b{nombre}\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", etiqueta, re.I)
+    return html.unescape(next((g for g in m.groups() if g is not None), "")) if m else ""
+
+
+def _problemas_pagina(url: str, r: dict, titulo: str | None) -> list:
+    """Lo que impide dar la página por publicada. Lista vacía = bien."""
+    if r.get("estado") != 200:
+        return [f"responde {r.get('estado')}"]
+    out, h = [], str(r.get("html") or "")
+    if "noindex" in str((r.get("cabeceras") or {}).get("x-robots-tag", "")).lower():
+        out.append("lleva noindex (cabecera X-Robots-Tag)")
+    for m in re.finditer(r"<meta\b[^>]*>", h, re.I):
+        if _atributo(m.group(0), "name").lower() in ("robots", "googlebot") and "noindex" in _atributo(m.group(0), "content").lower():
+            out.append("lleva noindex (meta robots)")
+            break
+    for m in re.finditer(r"<link\b[^>]*>", h, re.I):
+        if "canonical" in _atributo(m.group(0), "rel").lower().split():
+            canonica = urllib.parse.urljoin(r.get("url_final") or url, _atributo(m.group(0), "href"))
+            if not (_misma_pagina(canonica, url) or _misma_pagina(canonica, r.get("url_final") or url)):
+                out.append(f"su canónica apunta a otra página ({canonica})")
+            break
+    if titulo and titulo.strip():
+        junta = lambda t: " ".join(html.unescape(re.sub(r"<[^>]+>", " ", t)).split()).lower()   # noqa: E731
+        vistos = [junta(m.group(1)) for m in re.finditer(r"<(?:title|h1)\b[^>]*>(.*?)</(?:title|h1)>", h, re.S | re.I)]
+        if not any(junta(titulo) in v for v in vistos):
+            out.append("no muestra el título esperado")
+    return out
+
+
+def comprobar_publicado(urls, titulo: str | None = None, lector=None) -> dict:
+    """¿Estas direcciones están publicadas y se pueden indexar? Cada una debe responder 200, sin noindex (meta o
+    cabecera), con canónica propia (o sin canónica) y, si se da `titulo`, enseñándolo en <title> o en el <h1>.
+
+    → {"ok": True (todas bien) | False (alguna mal) | None (no se pudo mirar alguna, o no había nada que mirar),
+       "paginas": [{"url", "estado", "ok", "problemas": [...]}], "problemas": ["<url>: <qué>"], "texto": resumen}
+    Solo mira las COMPROBAR_MAX primeras. No lanza errores."""
+    lector = lector or _leer_web
+    urls = list(dict.fromkeys(str(u).strip() for u in ([urls] if isinstance(urls, str) else urls or [])
+                              if str(u).strip().lower().startswith(("http://", "https://"))))[:COMPROBAR_MAX]
+    paginas = []
+    for u in urls:
+        try:
+            r = lector(u) or {}
+        except Exception as e:   # noqa: BLE001
+            r = {"estado": 0, "error": str(e)[:120]}
+        if not r.get("estado"):
+            paginas.append({"url": u, "estado": 0, "ok": None, "problemas": [], "error": r.get("error", "")})
+            continue
+        prob = _problemas_pagina(u, r, titulo)
+        paginas.append({"url": u, "estado": r["estado"], "ok": not prob, "problemas": prob})
+    problemas = [f"{p['url']}: {x}" for p in paginas for x in p["problemas"]]
+    if problemas:
+        ok, texto = False, "; ".join(problemas)
+    elif not paginas or any(p["ok"] is None for p in paginas):
+        ok, texto = None, ("no había ninguna dirección que mirar" if not paginas else "no se pudo abrir la página")
+    else:
+        ok, texto = True, f"{len(paginas)} página(s) responden 200 y se pueden indexar"
+    return {"ok": ok, "paginas": paginas, "problemas": problemas, "texto": texto}
+
+
+def urls_de(pub: dict) -> list:
+    """Las direcciones que toca una publicación (publicacion.json): la suya y las de sus cambios."""
+    return list(dict.fromkeys(u for u in [pub.get("url")] + [c.get("url") for c in pub.get("cambios") or [] if isinstance(c, dict)]
+                              if isinstance(u, str) and u.startswith(("http://", "https://"))))
+
+
+def _pr_fusionado(slug: str, pub: dict) -> bool | None:
+    """¿El PR de la publicación está fusionado? None si no se puede saber (sin PR, sin gh, sin red)."""
+    try:
+        numero = str(pub.get("pr") or "").rstrip("/").rsplit("/", 1)[-1]
+        repo = os.path.expanduser(str(((C.leer(slug).get("capacidades") or {}).get("publicacion") or {}).get("repo") or ""))
+        if not numero.isdigit() or not repo or os.environ.get("HSEO_SIN_RED"):
+            return None
+        s = C.secretos(slug)
+        env = {**os.environ, **({"GH_TOKEN": s["GH_TOKEN"]} if s.get("GH_TOKEN") else {})}
+        r = subprocess.run(["gh", "pr", "view", numero, "--json", "state", "-q", ".state"], cwd=repo, env=env,
+                           capture_output=True, text=True, timeout=20)
+        estado = r.stdout.strip().upper()
+        return {"MERGED": True, "OPEN": False, "CLOSED": False}.get(estado) if r.returncode == 0 else None
+    except Exception:   # noqa: BLE001
+        return None
+
+
+def _web_en_ventana(slug: str) -> str:
+    """Motivo por el que ahora la web no sirve lo suyo (la política «antes de publicar» de la web lo dice: p. ej. una
+    ventana en la que sirve una copia), o «». Mirarla entonces daría un aviso falso."""
+    try:
+        _antes_de_publicar(slug, C.leer(slug))
+    except Rechazo as e:
+        return str(e)
+    except Exception:   # noqa: BLE001
+        pass
+    return ""
+
+
+def _publicacion_de(slug: str, eid: str) -> dict:
+    pub = B.leer(E.carpeta(slug, eid) / "publicacion.json")
+    return pub if isinstance(pub, dict) else {}
+
+
+def estado_despliegue(slug: str, eid: str, max_horas: float = 2.0, lector=None, fusionado=None) -> dict | None:
     """Cómo terminó el despliegue lanzado al publicar (logs/desplegar-<encargo>.log). None mientras sigue.
-    {"ok": bool, "liga": bool, "texto": str}. Lee la última línea: DESPLIEGUE_OK | DESPLIEGUE_FALLO | DESPLIEGUE_MODO_LIGA."""
+    {"ok": bool, "liga": bool, "estado": "publicado" | "fallo" | "liga" | "sin-confirmar", "texto": str, "avisos": [..]}.
+
+    Manda la última línea del registro: DESPLIEGUE_OK | DESPLIEGUE_FALLO | DESPLIEGUE_MODO_LIGA. Un registro que se
+    queda callado más de `max_horas` NO es un fallo (pasó con tres PR ya publicados, 14-12-2026): antes de decir nada
+    se mira la realidad (el PR y la página). Si se ve publicado, «publicado»; si no se puede saber, «sin-confirmar»,
+    que no es «fallo». Con DESPLIEGUE_OK se mira además la página y, si algo no cuadra (noindex, 404, canónica ajena),
+    va en `avisos` sin cambiar el resultado. `lector` y `fusionado(slug, pub)` se inyectan en las pruebas."""
     log = C.carpeta(slug) / "logs" / f"desplegar-{eid}.log"
     if not log.exists():
         return None
@@ -275,14 +416,65 @@ def estado_despliegue(slug: str, eid: str, max_horas: float = 2.0) -> dict | Non
     hecho = next((l for l in reversed(lineas) if l.startswith("OK publicado")), "")
     errores = [l for l in lineas if l.startswith(("ERROR", "⚠️"))][-3:]
     if ultima.startswith("DESPLIEGUE_OK"):
-        return {"ok": True, "liga": False, "texto": hecho or "Publicado."}
+        r = {"ok": True, "liga": False, "estado": "publicado", "texto": hecho or "Publicado.", "avisos": []}
+        pub = _publicacion_de(slug, eid)
+        if urls_de(pub) and not _web_en_ventana(slug):
+            web = comprobar_publicado(urls_de(pub), None, lector)
+            if web["ok"] is False:
+                r["avisos"] = web["problemas"]
+        return r
     if ultima.startswith("DESPLIEGUE_MODO_LIGA"):
-        return {"ok": False, "liga": True, "texto": "No se publicó: hay partido (la web está en el espejo del modo liga)."}
-    if ultima.startswith("DESPLIEGUE_FALLO") or (errores and not ultima.startswith(("OK", ">>"))):
-        return {"ok": False, "liga": False, "texto": "\n".join(errores) or ultima}
-    if time.time() - log.stat().st_mtime > max_horas * 3600:
-        return {"ok": False, "liga": False, "texto": f"El despliegue no dice nada desde hace más de {max_horas:g} h: {ultima[:200]}"}
-    return None
+        return {"ok": False, "liga": True, "estado": "liga", "avisos": [],
+                "texto": "No se publicó: hay partido (la web está en el espejo del modo liga)."}
+    if ultima.startswith("DESPLIEGUE_FALLO") or (errores and not ultima.startswith(("OK", ">>", "DESPLIEGUE_EN_CURSO"))):
+        return {"ok": False, "liga": False, "estado": "fallo", "texto": "\n".join(errores) or ultima, "avisos": []}
+    if time.time() - log.stat().st_mtime <= max_horas * 3600:
+        return None
+    # El registro calla: no se deduce nada, se comprueba.
+    pub = _publicacion_de(slug, eid)
+    pr = (fusionado or _pr_fusionado)(slug, pub)
+    ventana = _web_en_ventana(slug)
+    nuevo = pub.get("tipo") == "nuevo"
+    web = ({"ok": None, "problemas": [], "texto": f"ahora no se puede mirar la web ({ventana[:160]})"} if ventana
+           else comprobar_publicado(urls_de(pub), (pub.get("titulo") if nuevo else None), lector))
+    # una página nueva que ya responde bien solo puede venir de este despliegue; una que ya existía necesita además
+    # que el PR esté fusionado o que el registro dijera «OK publicado»
+    if web["ok"] and (pr or hecho or nuevo):
+        return {"ok": True, "liga": False, "estado": "publicado", "confirmado": "web", "avisos": [],
+                "texto": (hecho or "Publicado.") + " (El registro del despliegue se quedó sin cerrar; lo he comprobado en la "
+                         "web: " + web["texto"] + (" y el PR está fusionado" if pr else "") + ".)"}
+    sabido = [x for x in ("el PR está fusionado" if pr else "el PR sigue sin fusionar" if pr is False else "",
+                          "el registro llegó a decir «OK publicado»" if hecho else "",
+                          f"en la web: {web['texto']}" if web.get("texto") else "") if x]
+    return {"ok": False, "liga": False, "estado": "sin-confirmar", "avisos": web.get("problemas") or [],
+            "texto": f"No sé si se publicó: el registro del despliegue no dice nada desde hace más de {max_horas:g} h "
+                     f"(última línea: {ultima[:200] or '—'}). " + ("Lo que sí sé: " + "; ".join(sabido) + ". " if sabido else "")
+                     + "No lo doy por fallido: lo vuelvo a mirar y, si se confirma, te lo digo."}
+
+
+def cerrar_despliegue(slug: str, eid: str, r: dict, firma: str = "") -> bool:
+    """Lo que se apunta cuando el despliegue TERMINA (lo llama el bucle del plugin con el resultado de
+    estado_despliegue): si se publicó, el cambio entra en cambios.jsonl con su resultado y con la hora en que acabó el
+    despliegue (la del registro), que es de donde cuentan los 28 días. Lo que falló, cayó en una ventana o está sin
+    confirmar no se apunta: no hay cambio en la web del que medir nada. Una sola vez por despliegue."""
+    if not r or not r.get("ok"):
+        return False
+    log = C.carpeta(slug) / "logs" / f"desplegar-{eid}.log"
+    marca = int(log.stat().st_mtime) if log.exists() else 0
+    f = C.carpeta(slug) / "cambios.jsonl"
+    try:
+        for l in f.read_text(errors="replace").splitlines():
+            x = json.loads(l)
+            if x.get("encargo") == eid and x.get("despliegue_log") == marca:
+                return False
+    except (OSError, ValueError):
+        pass
+    ad = ((C.leer(slug).get("capacidades") or {}).get("publicacion") or {}).get("adaptador", "repo-pr")
+    ts = datetime.fromtimestamp(marca, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if marca else ""
+    _anotar_cambio(slug, eid, _publicacion_de(slug, eid), ad, str(r.get("texto") or "Publicado.")[:500], firma, ts=ts,
+                   despliegue=r.get("estado") or "publicado", despliegue_log=marca,
+                   **({"avisos": r["avisos"]} if r.get("avisos") else {}))
+    return True
 
 
 def wordpress(slug: str, eid: str, cfg: dict, pub: dict, meta: dict, cuerpo: str, firma: str) -> str:
@@ -787,5 +979,6 @@ def publicar(slug: str, eid: str, firma: str) -> str:
     if pub.get("tipo") != "cambio-tecnico" and not pub.get("pr") and not cuerpo.strip():
         raise Rechazo("El contenido está vacío")
     resultado = ADAPTADORES[ad](slug, eid, cfg, pub, meta, cuerpo, firma)
-    _anotar_cambio(slug, eid, pub, ad, resultado, firma)
+    if "despliegue lanzado" not in resultado:   # con despliegue, se apunta cuando termina y con su resultado (cerrar_despliegue)
+        _anotar_cambio(slug, eid, pub, ad, resultado, firma)
     return resultado

@@ -57,9 +57,12 @@ puerta("g6b0000000002", "firmada", "acepto", creada="2026-11-24T11:00:00Z", resu
 assert len(turnos) == 1, turnos
 chat, hilo, tipo, texto = turnos[0]
 assert (chat, hilo, tipo) == ("111", "222", "dm") and "avisar a Bing" in texto and "12 de 12" in texto and "automático" in texto
+assert "] APROBADA. La puerta" in texto, texto                    # cómo acabó, lo primero y en una palabra
 assert not S.pendientes()
 # si el gateway no lo acepta, se reintenta; tras MAX_INTENTOS, al menos un mensaje en el tema
-S.apuntar("web", "g6b0000000002", "pedir la indexación")
+puerta("g6b0000000004", "abierta", creada="2026-11-24T11:30:00Z")
+S.apuntar("web", "g6b0000000004", "pedir la indexación")
+puerta("g6b0000000004", "firmada", "acepto", creada="2026-11-24T11:30:00Z", resultado="publicado")
 M._RT["adapter"] = "caido"
 for _ in range(S.MAX_INTENTOS - 1):
     corre()
@@ -74,10 +77,58 @@ from pathlib import Path
 P = Path(sys.argv[1]); sys.path.insert(0, str(P))
 import hseo_seguir as S
 home = Path(os.environ["HERMES_SEO_HOME"])
-(home / "puertas" / "g6b0000000003.json").write_text(json.dumps({"id": "g6b0000000003", "cliente": "web", "encargo": "enc1", "titulo": "x", "estado": "error",
-                                                      "error": "la web dijo que no", "creada": "2026-11-24T12:00:00Z"}))
+g3 = {"id": "g6b0000000003", "cliente": "web", "encargo": "enc1", "titulo": "x", "estado": "abierta", "creada": "2026-11-24T12:00:00Z"}
+(home / "puertas" / "g6b0000000003.json").write_text(json.dumps(g3))
 S.apuntar("web", "g6b0000000003", "avisar a Bing")
+assert S.listos() == []
+(home / "puertas" / "g6b0000000003.json").write_text(json.dumps({**g3, "estado": "error", "error": "la web dijo que no"}))
 (s, p, fin), = S.listos()
-assert "falló" in fin and "no lo hagas" in S.texto_aviso(s, p, fin)
+assert "falló" in fin and "no lo hagas" in S.texto_aviso(s, p, fin) and "] FALLÓ." in S.texto_aviso(s, p, fin)
+S.quitar(s["id"])
+descartada = {**g3, "estado": "firmada", "decision": {"verbo": "descarto"}, "resultado": "descartado"}
+assert "] DESCARTADA." in S.texto_aviso({"cliente": "web", "texto": "x"}, descartada, "cerrada")
 PY
+
+# Incidente del 12-12-2026: apuntar sobre un encargo cuya última puerta ya estaba cerrada saltaba al momento y la
+# coordinadora lo tomó por un descarte. Ahora lo ya cerrado no despierta nada.
+python3 - "$P" <<'PY' && ok "una puerta ya cerrada al apuntar no salta: se rechaza si el encargo terminó; si sigue vivo, espera a la siguiente" || bad "puerta ya cerrada"
+import os, sys, json
+from pathlib import Path
+P = Path(sys.argv[1]); sys.path.insert(0, str(P))
+import hseo_seguir as S
+home = Path(os.environ["HERMES_SEO_HOME"])
+def puerta(gid, enc, estado, verbo=None, creada="2026-12-12T10:00:00Z", **extra):
+    (home / "puertas" / f"{gid}.json").write_text(json.dumps({"id": gid, "cliente": "web", "encargo": enc, "tipo": "publicar", "titulo": "🚀 T2",
+        "estado": estado, "creada": creada, **({"decision": {"verbo": verbo}} if verbo else {}), **extra}))
+def encargo(eid, estado):
+    d = home / "clientes/web/encargos" / eid; d.mkdir(parents=True, exist_ok=True)
+    (d / "encargo.json").write_text(json.dumps({"id": eid, "cliente": "web", "pipeline": "cambio-seo", "estado": estado, "etapas": []}))
+def rechaza(f):
+    try:
+        f()
+    except S.Rechazo as e:
+        return str(e)
+    return ""
+antes = len(S.pendientes())
+# 1. la puerta, por su id, ya firmada: no se apunta y dice cómo acabó
+puerta("g6b1000000001", "enc-t2", "firmada", "acepto", resultado="publicado: PR 138")
+encargo("enc-t2", "cerrado")
+r = rechaza(lambda: S.apuntar("web", "g6b1000000001", "pedir la indexación"))
+assert "ya está cerrada (acepto)" in r and "PR 138" in r and "hazlo ahora" in r, r
+# 2. el encargo ya terminado (publicado): tampoco
+r = rechaza(lambda: S.apuntar("web", "enc-t2", "pedir la indexación"))
+assert "ya terminó" in r and "hazlo ahora" in r, r
+assert len(S.pendientes()) == antes and S.listos() == []
+# 3. el encargo sigue vivo (se está rehaciendo tras un error): se apunta, la puerta vieja no cuenta y espera a la nueva
+puerta("g6b1000000002", "enc-vivo", "error", error="falló el despliegue")
+encargo("enc-vivo", "en-curso")
+s = S.apuntar("web", "enc-vivo", "avisar a Bing")
+assert s["ya_cerradas"] == ["g6b1000000002"] and S.listos() == [], S.listos()
+puerta("g6b1000000003", "enc-vivo", "abierta", creada="2026-12-12T12:00:00Z")
+assert S.listos() == []
+puerta("g6b1000000003", "enc-vivo", "firmada", "acepto", creada="2026-12-12T12:00:00Z", resultado="publicado")
+(s2, p, fin), = S.listos()
+assert s2["id"] == s["id"] and p["id"] == "g6b1000000003" and "publicado" in fin
+PY
+R=$($H seguir web enc-t2 pedir la indexacion 2>&1); [ $? != 0 ] && echo "$R" | grep -q "hazlo ahora" && ok "y la orden lo dice en vez de apuntarlo" || bad "la orden con el encargo terminado ($R)"
 exit $fail

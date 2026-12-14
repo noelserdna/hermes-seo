@@ -6,7 +6,9 @@ visibilidad en IA.
 Uso: brave-busca --cliente <slug> [<salida.json> | --salida <salida.json>] [--preguntas <archivo.md>]
 
 De cliente.json lee: dominio, mercados[0].pais (country) e idioma (search_lang).
-Preguntas por defecto: clientes/<slug>/preguntas-decision.md (líneas numeradas «1. …»).
+Preguntas por defecto: clientes/<slug>/preguntas-decision.md (líneas numeradas «1. …»; el número es el id de la
+pregunta y va en cada fila como «id»). El puesto se mira entre los 20 primeros resultados («resultados» dice cuántos
+devolvió la búsqueda: 0 es «sin resultados», no un fallo).
 Salida por defecto: clientes/<slug>/datos/ia/brave-AAAA-MM-DD.json.
 Clave: BRAVE_SEARCH_API_KEY en secretos.env (una ronda son ~20 peticiones). Nunca se imprime.
 Última línea: BRAVE_OK <páginas indexadas> <preguntas donde sale> | BRAVE_ERROR <motivo>.
@@ -55,7 +57,7 @@ def main():
     pais, idioma = H.mercado_principal(cfg)
     salida = Path(x.salida or x.salida_pos or H.datos(x.cliente, "ia") / f"brave-{H.hoy()}.json")
     archivo = Path(x.preguntas) if x.preguntas else H.C.carpeta(x.cliente) / "preguntas-decision.md"
-    preguntas = H.leer_preguntas(archivo)
+    preguntas = H.preguntas_con_id(archivo, numerar=not x.preguntas, prefijo="BRAVE_ERROR ")
     k = H.clave(x.cliente, "BRAVE_SEARCH_API_KEY", "BRAVE_ERROR ")
     api = H.url_base("HSEO_URL_BRAVE", "https://api.search.brave.com/res/v1/web/search")
     indexadas = []
@@ -68,17 +70,18 @@ def main():
     except Exception as e:  # noqa: BLE001
         H.fallar(f"{type(e).__name__}: {str(e)[:200]}", 1, "BRAVE_ERROR ")
     filas = []
-    for i, p in enumerate(preguntas, 1):
+    for i, q in enumerate(preguntas, 1):
+        p = q["texto"]
         try:
             res = buscar(api, k, p, pais, idioma)
             puesto = next((n for n, r in enumerate(res, 1) if H.es_nuestro(urllib.parse.urlparse(r["url"]).netloc, dominio)), None)
-            filas.append({"n": i, "pregunta": p, "puesto": puesto,
+            filas.append({"n": i, "id": q["id"], "pregunta": p, "puesto": puesto,
                           "nuestra_url": res[puesto - 1]["url"] if puesto else None,
-                          "top10": [r["url"] for r in res[:10]]})
+                          "resultados": len(res), "top10": [r["url"] for r in res[:10]]})
         except Exception as e:  # noqa: BLE001 — se apunta y se sigue
-            filas.append({"n": i, "pregunta": p, "error": H.tapar(f"{type(e).__name__}: {str(e)[:200]}")})
+            filas.append({"n": i, "id": q["id"], "pregunta": p, "error": H.tapar(f"{type(e).__name__}: {str(e)[:200]}")})
     salida.parent.mkdir(parents=True, exist_ok=True)
-    salida.write_text(json.dumps({"buscador": "brave", "cliente": x.cliente, "dominio": dominio, "pais": pais,
+    salida.write_text(json.dumps({"buscador": "brave", "via": "api", "cliente": x.cliente, "dominio": dominio, "pais": pais,
                                   "idioma": idioma, "fecha": time.strftime("%Y-%m-%d"), "indexadas": indexadas,
                                   "preguntas": filas}, ensure_ascii=False, indent=1))
     salimos = sum(1 for f in filas if f.get("puesto"))

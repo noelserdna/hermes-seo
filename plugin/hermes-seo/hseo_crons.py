@@ -13,7 +13,12 @@ Por defecto (en la zona horaria de la web), solo las que su configuración permi
                                              la autora solo si hay que actualizar (hseo_vigencia.py)
 
 cliente.json → crons: {"radar": "0 9 * * 3", "visibilidad-ia": "0 9 1 * *", "metricas-semanales": null}
-  (un horario cron la activa o la cambia; null la desactiva)
+  (un horario cron la activa o la cambia; null la desactiva; "auto" = el horario de la tabla, escalonado)
+
+Escalonado: las tareas mensuales con modelo (revision-mensual, visibilidad-ia) caían el día 1 a la misma hora en todas
+las webs, sobre una cuota de modelo que comparten. Con el horario de la tabla (o "auto"), cada web las hace un día
+distinto: el de la tabla más su puesto en la lista de webs por orden alfabético (la primera, el día 1; la segunda, el
+2…). Un horario escrito a mano en cliente.json se respeta tal cual: para escalonarlo, ponlo en "auto".
 
   hseo_crons.py plan <web>      → JSON [{nombre, horario, orden}]  (lo usa encargado.sh crons)
 """
@@ -52,12 +57,32 @@ def _valido(horario) -> bool:
         all(ch in "0123456789*/,-" for ch in campo) for campo in horario.split())
 
 
+ESCALONADAS = ("revision-mensual", "visibilidad-ia")
+
+
+def escalonar(nombre: str, horario: str, slug: str, webs: list | None = None) -> str:
+    """El horario de la tabla, corrido tantos días como el puesto de la web entre todas (orden alfabético). Solo para
+    las tareas de ESCALONADAS y solo si el día del mes es un número suelto; nunca pasa del día 28."""
+    campos = horario.split()
+    if nombre not in ESCALONADAS or len(campos) != 5 or not campos[2].isdigit():
+        return horario
+    webs = sorted(webs if webs is not None else C.listar())
+    puesto = webs.index(slug) if slug in webs else 0
+    campos[2] = str((int(campos[2]) - 1 + puesto) % 28 + 1)
+    return " ".join(campos)
+
+
 def plan(slug: str) -> list:
     cfg = C.leer(slug)
-    propios = cfg.get("crons") or {}
+    propios = dict(cfg.get("crons") or {})
+    for nombre, horario in list(propios.items()):
+        if horario == "auto":   # el de la tabla, escalonado
+            if nombre not in DEFECTO and nombre not in SOLO_SI_SE_ACTIVA:
+                raise B.Rechazo(f"«auto» no vale para {nombre}: no tiene horario en la tabla (escribe uno de 5 campos)")
+            propios[nombre] = escalonar(nombre, {**DEFECTO, **SOLO_SI_SE_ACTIVA}[nombre], slug)
     out = []
     for nombre in list(DEFECTO) + [n for n in propios if n not in DEFECTO]:
-        horario = propios.get(nombre, DEFECTO.get(nombre))
+        horario = propios.get(nombre, escalonar(nombre, DEFECTO[nombre], slug) if nombre in DEFECTO else None)
         if horario is None and nombre in SOLO_SI_SE_ACTIVA:
             continue
         if not horario:

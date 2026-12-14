@@ -4,10 +4,18 @@ clientes/<web>/informes/partes/<fecha>.json (+ ultimo.json, que leen el estado p
 
   hseo_parte.py generar <web> [--no-guardar]     imprime el parte (texto para Telegram)
   hseo_parte.py ver <web>                        el último parte guardado, sin tocar nada
-  hseo_parte.py propuesta <web> <n>              ejecuta la propuesta n del último parte (una vez)
+  hseo_parte.py propuesta <web> <n|ref>          ejecuta la propuesta n del último parte GUARDADO (una vez), o la de
+                                                 esa referencia (p-xxxxxx), que también vale para la vista previa
 
 Las propuestas salen de un catálogo cerrado; el texto y la orden los compone el código (nunca un modelo), y cada orden
 se valida antes de ofrecerla (la pipeline existe, las políticas la dejan y no está ya en marcha).
+
+Cada propuesta lleva una referencia estable (`ref`), que sale de su contenido: la misma propuesta tiene la misma
+referencia en el parte enviado y en una vista previa. El número («haz la 2») es siempre el del último parte guardado,
+y la respuesta dice de qué parte es; la vista previa (--no-guardar) enseña las referencias para no confundirlos.
+
+Cambios de búsqueda (bajo-ctr, pagina-dos, objetivo-lejos, tanda): no se proponen ni se lanzan con el freno de Google
+puesto (hseo_google.freno: actualización en curso, recién terminada o anunciada), ni sobre una página que sube sola.
 """
 from __future__ import annotations
 
@@ -46,6 +54,21 @@ MIN_IMP_PAGINA_DOS = 50   # impresiones en 28 días de una consulta en posicione
 MIN_IMP_LEJOS = 20        # impresiones de la consulta objetivo cuando la página está más allá del puesto 20
 MIN_GANANCIA_CTR = 3      # clics que faltan frente a lo esperado para proponer título y entrada
 OBJETIVO_POS = 5          # «llevar a la primera página» se valora como llegar al puesto 5
+DE_BUSQUEDA = ("bajo-ctr", "pagina-dos", "objetivo-lejos", "tanda")   # lo que se frena con una actualización de Google
+
+
+def _ref(p: dict) -> str:
+    """Referencia estable de una propuesta: sale de lo que propone, no del parte ni de su posición en la lista."""
+    import hashlib
+    base = json.dumps([p.get("id"), p.get("texto"), p.get("orden")], ensure_ascii=False, sort_keys=True)
+    return "p-" + hashlib.sha1(base.encode()).hexdigest()[:6]
+
+
+def _freno() -> dict:
+    try:
+        return _cargar("hseo_google").freno()
+    except Exception:   # noqa: BLE001 — sin calendario no se frena
+        return {"frena": False, "motivo": "", "clase": ""}
 
 
 def _tokens(t: str) -> set:
@@ -98,9 +121,20 @@ def _ruta(url: str) -> str:
     return "/" + url.split("://", 1)[-1].split("/", 1)[-1] if "://" in url else url
 
 
-def propuestas(slug: str, r: dict, sin_gsc: bool = False) -> list:
-    """Catálogo cerrado, ordenado por clics que podría ganar; como mucho una de título y MAX_PROPUESTAS en total."""
+def propuestas(slug: str, r: dict, sin_gsc: bool = False, freno: dict | None = None, omitidas: list | None = None) -> list:
+    """Catálogo cerrado, ordenado por clics que podría ganar; como mucho una de título y MAX_PROPUESTAS en total.
+    Con el freno de Google puesto no hay propuestas de búsqueda. En `omitidas` (si se pasa una lista) quedan las
+    páginas que se habrían propuesto y no se tocan porque suben solas, con sus cifras."""
     cand = []
+    freno = freno if freno is not None else _freno()
+    omitidas = omitidas if omitidas is not None else []
+    suben = {str(p.get("pagina") or "").rstrip("/"): p for p in r.get("suben") or []}
+
+    def sube(url: str) -> bool:
+        p = suben.get(url.rstrip("/"))
+        if p and not any(o["url"] == url for o in omitidas):
+            omitidas.append({"url": url, "clics": p.get("clics"), "clics_antes": p.get("clics_antes")})
+        return bool(p)
     en_marcha = json.dumps([e.get("params") for e in E.listar(slug, abiertos=True)], ensure_ascii=False)
     # una página con un cambio publicado hace menos de 28 días no se vuelve a tocar (se mezclarían los efectos)
     hace = time.time() - 28 * 86400
@@ -113,6 +147,8 @@ def propuestas(slug: str, r: dict, sin_gsc: bool = False) -> list:
     marca = [t for t in ((r.get("marca") or {}).get("terminos") or []) if t]
     # sin datos fiables no se propone a partir de búsquedas: web con menos de 28 días de datos, o el acceso caído
     con_gsc = r.get("hay_datos") and not sin_gsc and int((r.get("actual") or {}).get("dias") or 0) >= DIAS_ARRANQUE
+    # con una actualización de Google en curso, recién terminada o anunciada, lo que se mueva puede ser suyo
+    con_gsc = con_gsc and not freno.get("frena")
     if con_gsc:
         for p in r.get("bajo_ctr") or []:   # muchas impresiones y pocos clics para su posición
             url = p["pagina"]
@@ -120,6 +156,8 @@ def propuestas(slug: str, r: dict, sin_gsc: bool = False) -> list:
                 continue
             if (p.get("posicion") or 99) > 10 or p["clics_esperados"] - p["clics"] < MIN_GANANCIA_CTR:
                 continue   # fuera de la primera página el título no es el problema; con menos ganancia, es ruido
+            if sube(url):
+                continue   # sube sola: no se toca
             params = {"que": f"Título, meta descripción y primer párrafo de {url}: tiene {_miles(p['impresiones'])} "
                              f"impresiones y {p['clics']} clics en 28 días en la posición {p['posicion']}; con esa posición "
                              f"se esperarían unos {p['clics_esperados']:.0f}. Que el resultado de Google responda mejor a lo que se busca."}
@@ -139,6 +177,8 @@ def propuestas(slug: str, r: dict, sin_gsc: bool = False) -> list:
                 continue
             if q["impresiones"] < MIN_IMP_PAGINA_DOS or any(t in q["consulta"].lower() for t in marca):
                 continue
+            if sube(url):
+                continue
             extra = ""
             if url in lejos:
                 x = lejos.pop(url)
@@ -152,7 +192,7 @@ def propuestas(slug: str, r: dict, sin_gsc: bool = False) -> list:
                                   + (" y reforzar su consulta objetivo" if extra else ""),
                          "orden": {"tipo": "lanzar", "pipeline": "actualizacion", "params": params}})
         for url, x in lejos.items():
-            if url.rstrip("/") in en_marcha or _ruta(url).rstrip("/") in en_marcha:
+            if url.rstrip("/") in en_marcha or _ruta(url).rstrip("/") in en_marcha or sube(url):
                 continue
             params = {"url": url, "motivo": f"Esta página debería responder a «{x['consulta']}» y está en la posición "
                                             f"{x['posicion']} ({x['impresiones']} impresiones en 28 días): reforzar esa respuesta."}
@@ -164,6 +204,9 @@ def propuestas(slug: str, r: dict, sin_gsc: bool = False) -> list:
         T = _cargar("hseo_tandas")
         if con_gsc and not [t for t in T.abiertas(slug) if not t.get("encargo")]:
             pr = T.proponer(slug)
+            for p in pr.get("no_tocar_suben") or []:   # la tanda tampoco toca lo que sube
+                if not any(o["url"] == p["url"] for o in omitidas):
+                    omitidas.append(p)
             if len(pr["tratadas"]) >= 2:
                 T.limites(slug, [p["url"] for p in pr["tratadas"]])
                 cand.append({"id": "tanda", "titulo": True, "valor": sum(p["esperados"] - p["clics"] for p in pr["tratadas"]),
@@ -195,7 +238,7 @@ def propuestas(slug: str, r: dict, sin_gsc: bool = False) -> list:
         titulo = titulo or c["titulo"]
         if c.get("url"):
             urls.add(c["url"].rstrip("/"))
-        out.append({**{k: c[k] for k in ("id", "texto", "orden")}, "codigo": __import__("secrets").token_urlsafe(12)})
+        out.append({**{k: c[k] for k in ("id", "texto", "orden")}, "ref": _ref(c), "codigo": __import__("secrets").token_urlsafe(12)})
         if len(out) == MAX_PROPUESTAS:
             break
     return out
@@ -262,6 +305,9 @@ def generar(slug: str, ahora: float | None = None) -> dict:
         google["anunciadas"] = G.anunciadas()
     except Exception:   # noqa: BLE001
         pass
+    freno = _freno()
+    omitidas: list = []
+    props = propuestas(slug, r, sin_gsc, freno, omitidas)
     ia_google = {}
     try:   # la IA de Google según Search Console (exportación mensual del panel: la API no la da)
         IG = _cargar("hseo_ia_google")
@@ -271,7 +317,8 @@ def generar(slug: str, ahora: float | None = None) -> dict:
     except Exception:   # noqa: BLE001
         pass
     return {"web": slug, "nombre": cfg.get("nombre") or slug, "fecha": datetime.now(timezone.utc).date().isoformat(),
-            "google": google, "ia_google": ia_google if ia_google.get("hay_datos") else None,
+            "google": google, "freno_google": {k: freno.get(k) for k in ("frena", "clase", "motivo")} if freno.get("frena") else None,
+            "no_tocar": omitidas, "ia_google": ia_google if ia_google.get("hay_datos") else None,
             "cifras": r if r.get("hay_datos") else None, "web_propia": _analitica(slug, faltan), "faltan": faltan, "hecho": hecho,
             "publicado": [{"url": x.get("url"), "clase": x.get("clase")} for x in publicado],
             "puertas": [{"id": p["id"], "titulo": p["titulo"], "creada": p.get("creada")} for p in puertas],
@@ -279,7 +326,7 @@ def generar(slug: str, ahora: float | None = None) -> dict:
             "aplazados": _aplazados(slug),
             "incidencias": [{"texto": i.get("texto", ""), "desde": str(i.get("creada", ""))[:10], "mano": i.get("mano", "")} for i in vivas],
             "sin_gsc": sin_gsc, "arranque": dias_datos if r.get("hay_datos") and dias_datos < DIAS_ARRANQUE else None,
-            "propuestas": propuestas(slug, r, sin_gsc)}
+            "propuestas": props}
 
 
 def texto(parte: dict) -> str:
@@ -316,6 +363,10 @@ def texto(parte: dict) -> str:
         l.append(f"⚠️ {g['aviso']}")
     for a in g.get("anunciadas") or []:
         l.append(f"📅 Google ha anunciado «{a['nombre']}» (aviso del {a['inicio']}): cuando empiece, las cifras no se atribuirán a nuestros cambios.")
+    fr = parte.get("freno_google") or {}
+    if fr.get("frena"):
+        l.append(f"⏸ Sin propuestas de búsqueda: {fr['motivo']} (hipótesis: lo que se mueva estos días puede ser suyo y no "
+                 f"nuestro; un cambio lanzado ahora no se podría medir).")
     for f in parte.get("faltan") or []:
         l.append(f"⚠️ Falta: {f}")
     if parte.get("hecho"):
@@ -338,8 +389,11 @@ def texto(parte: dict) -> str:
     elif parte.get("arranque") is not None:
         l.append(f"🌱 Web en arranque: {parte['arranque']} de {DIAS_ARRANQUE} días de datos de Google. Aún no propongo cambios "
                  f"a partir de búsquedas: con tan poco, cualquier cifra es ruido.")
-    else:
+    elif not fr.get("frena"):   # con el freno de Google ya se ha dicho arriba por qué no hay propuestas
         l.append("Nada que proponer esta semana.")
+    for o in parte.get("no_tocar") or []:
+        l.append(f"📈 No propongo tocar {_ruta(o['url'])}: sube sola ({_miles(o.get('clics') or 0)} clics frente a "
+                 f"{_miles(o.get('clics_antes') or 0)} en los 28 días anteriores).")
     cr = parte.get("criterio")
     if cr:
         partes = []
@@ -352,7 +406,27 @@ def texto(parte: dict) -> str:
             partes.append(f"{_miles(m['ventas'])} de {cr['objetivo_ventas']} ventas al mes")
         if partes:
             l.append(f"🎯 Objetivo del {cr.get('fecha', '?')}: " + " · ".join(partes))
+    cob = (c or {}).get("cobertura_consultas") or {}
+    if cob.get("porcentaje") is not None:   # lo que se cuenta por consulta sale de una muestra: decir de cuánto
+        resto = "el resto son consultas que Google no enseña"
+        if cob.get("dias_cortados"):
+            resto += (f" o que no cupieron: {cob['dias_cortados']} de {cob.get('dias')} días llegaron al tope de "
+                      f"{cob.get('tope_filas', 100)} filas")
+        l.append(f"❓ Lo que no sabemos: las consultas visibles son el {cob['porcentaje']} % de las impresiones ({resto}). "
+                 f"Lo que aquí se dice por consulta sale de esa muestra.")
     return "\n".join(l)
+
+
+def vista_previa(slug: str, parte: dict) -> str:
+    """El texto de un parte generado sin guardar, con el aviso de que sus números NO son los de «hseo propuesta N»."""
+    t = texto(parte)
+    if not parte.get("propuestas"):
+        return t
+    ult = B.leer(_carpeta(slug) / "ultimo.json")
+    de = f"las del parte guardado del {ult.get('fecha')}" if isinstance(ult, dict) else "las de un parte guardado (aún no hay ninguno)"
+    return (t + f"\n\n(Vista previa con datos de hoy, sin guardar. «hseo propuesta {slug} <n>» lanza {de}, no estas. "
+            "Para lanzar una de esta vista, por su referencia: "
+            + " · ".join(f"{i} → hseo propuesta {slug} {p.get('ref') or _ref(p)}" for i, p in enumerate(parte["propuestas"], 1)) + ")")
 
 
 def ver(slug: str) -> str:
@@ -376,16 +450,49 @@ def guardar(slug: str, parte: dict) -> Path:
     return f
 
 
-def ejecutar_propuesta(slug: str, n: int, quien: str = "") -> str:
-    parte = B.leer(_carpeta(slug) / "ultimo.json")
-    if not isinstance(parte, dict) or not parte.get("propuestas"):
-        raise Rechazo(f"{slug} no tiene propuestas en su último parte")
-    if not 1 <= n <= len(parte["propuestas"]):
-        raise Rechazo(f"El parte del {parte.get('fecha')} tiene {len(parte['propuestas'])} propuesta(s)")
-    p = parte["propuestas"][n - 1]
+def _buscar_propuesta(slug: str, n) -> tuple:
+    """(parte, índice, guardado, nombre). Un número es siempre del último parte guardado; una referencia (p-xxxxxx) se
+    busca ahí y, si no está, en el parte que saldría hoy (la vista previa), que no se guarda."""
+    ult = B.leer(_carpeta(slug) / "ultimo.json")
+    ult = ult if isinstance(ult, dict) else None
+    clave = str(n).strip()
+    if clave.isdigit():
+        if not ult or not ult.get("propuestas"):
+            raise Rechazo(f"{slug} no tiene propuestas en su último parte guardado. Si la que quieres es de una vista previa "
+                          f"(hseo parte {slug} --no-guardar), lánzala por su referencia: hseo propuesta {slug} <p-…>")
+        i = int(clave)
+        if not 1 <= i <= len(ult["propuestas"]):
+            raise Rechazo(f"El parte del {ult.get('fecha')} tiene {len(ult['propuestas'])} propuesta(s), no hay número {i}. "
+                          f"El número es siempre del último parte guardado; las de una vista previa (--no-guardar) se "
+                          f"lanzan por su referencia: hseo propuesta {slug} <p-…>")
+        return ult, i - 1, True, f"{i} del parte del {ult.get('fecha')}"
+    if not clave.startswith("p-"):
+        raise Rechazo(f"uso: hseo propuesta {slug} <n|p-…> (el número del último parte guardado o la referencia de la propuesta)")
+    for i, p in enumerate((ult or {}).get("propuestas") or []):
+        if (p.get("ref") or _ref(p)) == clave:
+            return ult, i, True, f"{i + 1} ({clave}) del parte del {ult.get('fecha')}"
+    hoy = generar(slug)
+    for i, p in enumerate(hoy.get("propuestas") or []):
+        if p.get("ref") == clave:
+            return hoy, i, False, f"{clave} de la vista previa de hoy (sin guardar)"
+    raise Rechazo(f"No encuentro la propuesta {clave}: no está en el parte guardado"
+                  + (f" del {ult.get('fecha')}" if ult else "") + " ni entre las que saldrían hoy (los datos cambian cada "
+                  f"día y con ellos las propuestas). Míralas otra vez: hseo parte {slug} --no-guardar")
+
+
+def ejecutar_propuesta(slug: str, n, quien: str = "") -> str:
+    parte, i, guardado, nombre = _buscar_propuesta(slug, n)
+    p = parte["propuestas"][i]
     if p.get("hecha"):
-        return f"La propuesta {n} ya se lanzó ({p['hecha']})."
+        return f"La propuesta {nombre} ya se lanzó ({p['hecha']})."
     o = p["orden"]
+    if p.get("id") in DE_BUSQUEDA:   # el parte pudo salir antes de que Google anunciara o empezara la actualización
+        fr = _freno()
+        if fr.get("frena"):
+            salida = (f"hseo tanda crear {slug} y hseo tanda lanzar {slug} <id> --forzar \"<motivo>\"" if o["tipo"] == "tanda"
+                      else f"hseo lanzar {slug} {o.get('pipeline')} …")
+            raise Rechazo(f"No lanzo la propuesta {nombre}: {fr['motivo']}. Es un cambio de búsqueda y lo que se mueva estos "
+                          f"días puede ser cosa de Google: no se podría medir. Si aun así hay que hacerlo, a mano: {salida}")
     if o["tipo"] == "lanzar":
         e = E.lanzar(slug, o["pipeline"], o.get("params") or {}, quien=quien or "parte")
         res = f"ya estaba en marcha ({e['id']})" if e.get("duplicado") else f"lanzado {e['id']}"
@@ -402,9 +509,10 @@ def ejecutar_propuesta(slug: str, n: int, quien: str = "") -> str:
         res = f"reintentado {enc['id']} desde {parada}"
     else:
         raise Rechazo("Propuesta sin orden conocida")
-    p["hecha"] = f"{B.ahora()} · {res}"
-    B.escribir(_carpeta(slug) / "ultimo.json", parte)
-    return f"✅ Propuesta {n}: {p['texto']} → {res}"
+    if guardado:
+        p["hecha"] = f"{B.ahora()} · {res}"
+        B.escribir(_carpeta(slug) / "ultimo.json", parte)
+    return f"✅ Propuesta {nombre}: {p['texto']} → {res}"
 
 
 def main(argv=None) -> int:
@@ -414,11 +522,11 @@ def main(argv=None) -> int:
             parte = generar(a[1])
             if "--no-guardar" not in a:
                 guardar(a[1], parte)
-            print(texto(parte))
+            print(texto(parte) if "--no-guardar" not in a else vista_previa(a[1], parte))
         elif a[:1] == ["ver"] and len(a) == 2:
             print(ver(a[1]))
         elif a[:1] == ["propuesta"] and len(a) == 3:
-            print(ejecutar_propuesta(a[1], int(a[2])))
+            print(ejecutar_propuesta(a[1], a[2]))
         else:
             print(__doc__, file=sys.stderr)
             return 2

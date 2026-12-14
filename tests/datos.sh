@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Telemetría: cargar las fotos de Search Console en metricas.db, resumen 28 frente a 28, «página 2», comparar un cambio.
+# Cuánto no se ve (cobertura de las consultas visibles, días cortados a 100 filas) y páginas que suben solas.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
@@ -43,7 +44,7 @@ echo "$R" | jq -e '(.serie | length) == 90' >/dev/null && ok "resumen: serie de 
 echo "$R" | jq -e '.paises[0].pais == "esp" and .paises[0].impresiones == 16800 and .paises[1].posicion == 20' >/dev/null && ok "resumen: países (antes no se cargaban)" || bad "países ($(echo "$R" | jq -c '.paises'))"
 echo "$R" | jq -e '.dispositivos[0].dispositivo == "DESKTOP"' >/dev/null && ok "resumen: dispositivos" || bad "dispositivos"
 echo "$R" | jq -e '[.bajo_ctr[].pagina] == ["https://web.com/sin-clics"]' >/dev/null && ok "bajo_ctr: muchas impresiones y pocos clics para su posición (no las de pocas impresiones)" || bad "bajo_ctr ($(echo "$R" | jq -c '.bajo_ctr'))"
-echo "$R" | jq -e '.marca.terminos == ["web"] and .curva_ctr == "propia"' >/dev/null && ok "marca por el dominio; con más de 500 clics, curva propia" || bad "marca/curva"
+echo "$R" | jq -e '.marca.terminos == ["web"] and (.curva_ctr | startswith("referencia"))' >/dev/null && ok "marca por el dominio; la curva de CTR es la de referencia aunque pase de 500 clics (la propia no se calcula)" || bad "marca/curva"
 python3 - "$HERMES_SEO_HOME/clientes/web/datos/metricas.db" <<'PY' && ok "posición ponderada por impresiones (no la media de días)" || bad "posición ponderada"
 import sqlite3, sys, importlib.util
 con = sqlite3.connect(sys.argv[1])
@@ -116,7 +117,8 @@ fila = lambda c: {"respuesta": "texto", "citas": ["https://web.com/a"] if c else
 r = IA.guardar("web")
 m = r["motores"]["chatgpt"]
 assert r["fecha"] == "2026-11-01" and m["respuestas"] == 30 and m["cita"] == 20 and m["intervalo_cita"][0] > 0.4, r
-assert r["cambios"]["chatgpt"] == "sube" and (d / "resumen-2026-11-01.json").exists()
+# la ronda trae una fila fallida: se compara lo respondido en las dos, y el veredicto lo dice
+assert r["cambios"]["chatgpt"].startswith("sube (ronda incompleta") and m["estado"] == "incompleta" and (d / "resumen-2026-11-01.json").exists(), r["cambios"]
 (d / "chatgpt-2026-11-15.json").write_text(json.dumps({"filas": [{"error": "HTTP Error 429"}] * 30}))
 r = IA.resumen("web", "2026-11-15")
 assert r["motores"]["chatgpt"]["sin_datos"] and "chatgpt" not in r["cambios"], r   # una ronda fallida no es una bajada
@@ -129,5 +131,53 @@ assert g["modelo"] == "gpt-5.6-luna" and g["cita"] == 2 and r["motores"]["chatgp
 (d / "chatgpt-2027-01-01.json").write_text(json.dumps({"modelo": "gpt-5.6-luna", "filas": [fila(True)] * 30}))
 assert IA.resumen("web", "2027-01-01")["cambios"]["chatgpt"].startswith("no comparable"), "otro modelo principal: no se compara"
 assert r["modelos"]["chatgpt · gpt-5.6-luna"]["diferencia"] == "menos citas" and r["modelos"]["chatgpt · gpt-5.6-luna"]["frente_a"] == "gpt-5.5", r
+PY
+# cuánto no se ve: cobertura de las consultas visibles, días cortados (con la marca nueva o deducidos en los ficheros
+# antiguos) y páginas que suben solas
+RW=$($H datos resumen web)
+echo "$RW" | jq -e '.cobertura_consultas | .porcentaje == 50 and .impresiones_filas == 14000 and .impresiones_totales == 28000 and .dias == 28 and .dias_cortados == 0' >/dev/null \
+  && ok "cobertura: las consultas visibles son la mitad de las impresiones (sin días cortados)" || bad "cobertura ($(echo "$RW" | jq -c '.cobertura_consultas'))"
+echo "$RW" | jq -e '.suben == []' >/dev/null && ok "suben: nada sube en una web estable" || bad "suben ($(echo "$RW" | jq -c '.suben'))"
+$H alta corte corte.com >/dev/null
+python3 - "$HERMES_SEO_HOME/clientes/corte" <<'PY'
+import json, sys
+from datetime import date, timedelta
+from pathlib import Path
+d = Path(sys.argv[1]) / "datos" / "gsc"; d.mkdir(parents=True)
+cien = [{"query": f"consulta {n}", "page": "https://corte.com/a", "clics": 0, "impresiones": 3, "ctr": 0, "posicion": 9.0} for n in range(100)]
+pocas = cien[:10]
+for i in range(56):
+    f = date(2026, 9, 1) + timedelta(days=i)
+    ahora = i >= 28
+    datos = {"totales": {"clics": 2, "impresiones": 500, "ctr": 0.004, "posicion": 9.0},
+             "pagina": [{"page": "https://corte.com/a", "clics": 1 if ahora and i % 2 else 0, "impresiones": 300, "ctr": 0, "posicion": 9.0},        # 0 → 14 clics
+                        {"page": "https://corte.com/b/", "clics": 1 if (ahora and i < 44) or (not ahora and i < 10) else 0, "impresiones": 100, "ctr": 0, "posicion": 5.0},  # 10 → 16
+                        {"page": "https://corte.com/c", "clics": 4 if not ahora else (5 if i < 36 else 4), "impresiones": 100, "ctr": 0, "posicion": 2.0},  # 112 → 120
+                        {"page": "https://corte.com/d", "clics": 1 if i in (0, 30, 31) else 0, "impresiones": 20, "ctr": 0, "posicion": 2.0}]}             # 1 → 2
+    if i < 50:                       # fichero antiguo: sin la marca; con 100 filas se deduce que llegó cortado
+        datos["consulta_pagina"] = cien if i >= 40 else pocas
+    elif i < 53:                     # fichero nuevo, cortado según el servidor
+        datos.update(consulta_pagina=cien, cortado=True, totales_origen="sin-dimensiones", pagina_cortada=False)
+    else:                            # fichero nuevo con 100 filas justas y sin más: no está cortado
+        datos.update(consulta_pagina=cien, cortado=False, totales_origen="sin-dimensiones", pagina_cortada=False)
+    (d / f"{f.isoformat()}.json").write_text(json.dumps(datos))
+PY
+si "los ficheros diarios antiguos (sin la marca de corte) se siguen cargando" "python3 $ROOT/plugin/hermes-seo/hseo_datos.py actualizar corte | grep -q '^56 días'"
+RC=$($H datos resumen corte)
+echo "$RC" | jq -e '.actual.dias == 28 and .actual.impresiones == 14000' >/dev/null && ok "y sus totales y páginas, como siempre" || bad "día antiguo ($(echo "$RC" | jq -c '.actual'))"
+# 28 días: 12 con 10 filas (30 impresiones) y 16 con 100 (300) → 5.160 de 14.000 = 37 %; cortados: 10 deducidos + 3 marcados
+echo "$RC" | jq -e '.cobertura_consultas | .porcentaje == 37 and .dias_cortados == 13 and .dias_corte_deducido == 10 and .tope_filas == 100' >/dev/null \
+  && ok "cobertura: días cortados por la marca del servidor o, en los antiguos, por haber llegado a 100 filas" || bad "días cortados ($(echo "$RC" | jq -c '.cobertura_consultas'))"
+echo "$RC" | jq -e '[.suben[] | [.pagina, .clics, .clics_antes]] == [["https://corte.com/a", 14, 0], ["https://corte.com/b/", 16, 10]]' >/dev/null \
+  && ok "suben: ≥ +50 % y ≥ +5 clics (ni +7 % con muchos clics, ni de 1 a 2)" || bad "suben ($(echo "$RC" | jq -c '.suben'))"
+echo "$RC" | jq -e '.curva_ctr | startswith("referencia")' >/dev/null && ok "curva_ctr dice la verdad: siempre la de referencia" || bad "curva_ctr"
+python3 - "$ROOT/herramientas/guardar-gsc" <<'PY' && ok "guardar-gsc: marca el corte con lo que dice el servidor o, si no lo dice, al llegar al tope" || bad "guardar-gsc cortado"
+import importlib.machinery, importlib.util, sys
+l = importlib.machinery.SourceFileLoader("guardar_gsc", sys.argv[1])
+s = importlib.util.spec_from_loader("guardar_gsc", l); m = importlib.util.module_from_spec(s); l.exec_module(m)
+f = lambda n: {"filas": [{"claves": {"query": "q"}, "actual": {"clics": 0}}] * n}
+assert m.cortado(f(100)) and not m.cortado(f(99)) and m.cortado(f(50), 50) is True
+assert m.cortado({**f(100), "hayMasFilas": False}) is False and m.cortado({**f(100), "hayMasFilas": True}) is True
+assert m.LIMITE == 100
 PY
 exit $fail

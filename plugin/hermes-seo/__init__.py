@@ -117,6 +117,8 @@ async def _publicar(bot, puerta: dict) -> None:
         m = await bot.send_message(chat_id=chat, message_thread_id=hilo, text=_render(puerta), reply_markup=_teclado(puerta))
         enviados.append({"chat": m.chat_id, "msg": m.message_id})
     PU.marcar(puerta["id"], telegram=enviados, tg_vista=_vista(puerta))
+    if enviados:
+        _cargar("hseo_contadores").aviso("puerta", puerta["cliente"], "telegram")
 
 
 async def _sincronizar(bot, puerta: dict) -> None:
@@ -130,22 +132,56 @@ async def _sincronizar(bot, puerta: dict) -> None:
     PU.marcar(puerta["id"], tg_vista=_vista(puerta))
 
 
+REVISAR_SIN_CONFIRMAR_S = 30 * 60      # cada cuánto se vuelve a mirar un despliegue «sin confirmar»
+OLVIDAR_SIN_CONFIRMAR_S = 72 * 3600    # y hasta cuándo: después queda como está y lo cierra una persona
+
+
+def _toca_despliegue(p: dict) -> bool:
+    """¿Hay que mirar cómo va el despliegue de esta puerta firmada? Sí si aún no se sabe nada; y, si quedó «sin
+    confirmar», de vez en cuando durante tres días (en silencio: solo se vuelve a hablar si ya se sabe)."""
+    if p.get("estado") != "firmada" or "despliegue lanzado" not in str(p.get("resultado", "")) or not p.get("encargo"):
+        return False
+    d = p.get("despliegue")
+    if not d:
+        return True
+    if d.get("estado") != "sin-confirmar":
+        return False
+    ahora = time.time()
+    return (ahora - float(d.get("visto") or 0) >= REVISAR_SIN_CONFIRMAR_S
+            and ahora - float(d.get("desde") or ahora) < OLVIDAR_SIN_CONFIRMAR_S)
+
+
 async def _resultado_despliegue(bot, puerta: dict) -> None:
-    """Cuando acaba el despliegue de una puerta publicada, contesta a la propia puerta con cómo terminó (una vez).
-    Si no se publicó por el modo liga, la puerta se vuelve a abrir para aprobarla después."""
-    if puerta.get("despliegue") or "despliegue lanzado" not in str(puerta.get("resultado", "")) or not puerta.get("encargo"):
+    """Cuando acaba el despliegue de una puerta publicada, contesta a la propia puerta con cómo terminó (una vez) y, si
+    se publicó, lo apunta en cambios.jsonl (al terminar, no al lanzar). Si no se publicó por el modo liga, la puerta se
+    vuelve a abrir para aprobarla después. Un registro que calla no es un fallo: sale como «sin confirmar» y se vuelve
+    a mirar hasta saberlo."""
+    if not _toca_despliegue(puerta):
         return
+    previo = puerta.get("despliegue") or {}
     PUB = _cargar("hseo_publicacion")
     r = await asyncio.to_thread(PUB.estado_despliegue, puerta["cliente"], puerta["encargo"])
     if not r:
         return
+    if previo and r.get("estado") == "sin-confirmar":   # ya se dijo: se sigue mirando sin repetir el aviso
+        PU.marcar(puerta["id"], despliegue={**previo, "visto": time.time()})
+        return
+    avisos = "".join(f"\n⚠️ Al mirar la página: {a}" for a in (r.get("avisos") or [])[:3])
     if r["ok"]:
-        texto = f"✅ {r['texto']}\nSi hay que deshacerlo, dímelo: se revierte el PR."
+        texto = f"✅ {r['texto']}{avisos}\nSi hay que deshacerlo, dímelo: se revierte el PR."
+        titulo = "✅ Publicado" + (" (con un aviso)" if avisos else "")
     elif r["liga"]:
-        texto = f"⏸ {r['texto']} Te la vuelvo a mandar para aprobarla cuando acabe."
+        texto, titulo = f"⏸ {r['texto']} Te la vuelvo a mandar para aprobarla cuando acabe.", "⏸ Sin publicar"
+    elif r.get("estado") == "sin-confirmar":
+        texto, titulo = f"❓ {r['texto'][:1500]}{avisos}", "❓ Sin confirmar"
     else:
-        texto = f"⚠️ El despliegue falló:\n{r['texto'][:1500]}"
-    PU.marcar(puerta["id"], despliegue={**r, "at": B.ahora()})
+        texto, titulo = f"⚠️ El despliegue falló:\n{r['texto'][:1500]}", "⚠️ Sin publicar"
+    if r["ok"]:   # antes de marcar la puerta: si esto se corta, la vuelta siguiente lo repite (y no se apunta dos veces)
+        try:
+            await asyncio.to_thread(PUB.cerrar_despliegue, puerta["cliente"], puerta["encargo"], r, str(puerta.get("firma") or ""))
+        except Exception as e:   # noqa: BLE001
+            log.warning("hermes-seo: no pude apuntar el cambio de %s: %s", puerta["encargo"], e)
+    PU.marcar(puerta["id"], despliegue={**r, "at": B.ahora(), "visto": time.time(), "desde": float(previo.get("desde") or time.time())})
     if r["ok"]:   # publicado: su carpeta de trabajo ya no hace falta (igual para todas las webs)
         try:
             log.info("hermes-seo: %s", await asyncio.to_thread(PUB.limpiar_worktree, puerta["cliente"], puerta["encargo"], True))
@@ -154,9 +190,11 @@ async def _resultado_despliegue(bot, puerta: dict) -> None:
     try:
         HC = _cargar("hseo_correo")
         if HC.por_correo(puerta["cliente"]):
-            HC.encolar(puerta["cliente"], f"{'✅ Publicado' if r['ok'] else '⚠️ Sin publicar'}: {puerta['titulo']}", texto, tipo="resultado")
+            HC.encolar(puerta["cliente"], f"{titulo}: {puerta['titulo']}", texto, tipo="resultado")
     except Exception:   # noqa: BLE001
         pass
+    if puerta.get("telegram"):
+        _cargar("hseo_contadores").aviso("resultado", puerta["cliente"], "telegram")
     for t in puerta.get("telegram") or []:
         try:
             await bot.send_message(chat_id=t["chat"], text=texto, reply_to_message_id=t["msg"])
@@ -354,7 +392,7 @@ async def _vuelta() -> None:
 
 async def _una(bot, p: dict) -> None:
     """Una puerta en una vuelta del bucle: correo, Telegram, firma y resultado."""
-    if p["estado"] == "firmada" and not p.get("despliegue") and "despliegue lanzado" in str(p.get("resultado", "")):
+    if _toca_despliegue(p):
         await asyncio.wait_for(_resultado_despliegue(bot, p), 60)
     if p["estado"] in ("firmada", *CERRADAS) and p.get("tg_vista") == _vista(p):
         return

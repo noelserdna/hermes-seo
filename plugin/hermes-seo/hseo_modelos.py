@@ -123,6 +123,21 @@ def proveedor_de(perfil_hermes: str | None) -> str:
     return pm.group(1) if pm else ""
 
 
+def _para_hermes(m: str, prov: str) -> str:
+    """Un alias o id en el formato del proveedor de un perfil de Hermes ("" = no se fuerza: el modelo del perfil)."""
+    if prov == "openrouter":
+        if m in ALIAS:
+            ids = modelos_openrouter().get(m)
+            return ids[0] if ids else OPENROUTER_DEFECTO[m]
+        return m if "/" in m else ""
+    if prov == "anthropic":
+        if m in ALIAS:
+            ids = modelos_openrouter().get(m)
+            return (ids[0] if ids else OPENROUTER_DEFECTO[m]).split("/", 1)[1].replace(".", "-")
+        return m.split("/", 1)[1].replace(".", "-") if m.startswith("anthropic/") else m
+    return ""   # otro proveedor (p. ej. ChatGPT): el modelo del perfil
+
+
 def para(etapa: str, ejecutor: str = "claude", slug: str | None = None, perfil_hermes: str | None = None,
          proveedor: str | None = None) -> str:
     """Modelo de una etapa en el formato de su ejecutor ("" = el de por defecto del ejecutor o del perfil)."""
@@ -132,19 +147,21 @@ def para(etapa: str, ejecutor: str = "claude", slug: str | None = None, perfil_h
             return m.split("/", 1)[1].replace(".", "-")
         return m
     if ejecutor == "hermes":
-        prov = proveedor if proveedor is not None else proveedor_de(perfil_hermes)
-        if prov == "openrouter":
-            if m in ALIAS:
-                ids = modelos_openrouter().get(m)
-                return ids[0] if ids else OPENROUTER_DEFECTO[m]
-            return m if "/" in m else ""
-        if prov == "anthropic":
-            if m in ALIAS:
-                ids = modelos_openrouter().get(m)
-                return (ids[0] if ids else OPENROUTER_DEFECTO[m]).split("/", 1)[1].replace(".", "-")
-            return m.split("/", 1)[1].replace(".", "-") if m.startswith("anthropic/") else m
-        return ""   # otro proveedor (p. ej. ChatGPT): el modelo del perfil
+        return _para_hermes(m, proveedor if proveedor is not None else proveedor_de(perfil_hermes))
     return ""
+
+
+ESTACION_DEFECTO = "haiku"
+
+
+def estacion(proveedor: str | None = None) -> str:
+    """Modelo del perfil seo-estacion en el formato de su proveedor. La estación no juzga nada: ejecuta la orden de la
+    tarjeta y la mueve según el JSON del resultado, así que le basta el modelo más barato (seo.json →
+    modelo_estacion: alias o id; «-» = no tocar el que tenga). "" = no se fuerza nada (otro proveedor, o «-»)."""
+    m = str(config_global().get("modelo_estacion") or ESTACION_DEFECTO).strip()
+    if m == "-" or not _valido(m):
+        return ""
+    return _para_hermes(m, proveedor if proveedor is not None else proveedor_de("seo-estacion"))
 
 
 def poner_perfil(perfil: str) -> dict:
@@ -198,6 +215,7 @@ def main(argv=None) -> int:
     pf = sub.add_parser("perfil"); pf.add_argument("perfil")
     po = sub.add_parser("poner"); po.add_argument("etapa"); po.add_argument("modelo"); po.add_argument("--cliente")
     po.add_argument("--quien", default="")
+    es = sub.add_parser("estacion"); es.add_argument("--proveedor")
     x = ap.parse_args(argv)
     try:
         if x.cmd == "ver":
@@ -211,6 +229,8 @@ def main(argv=None) -> int:
         elif x.cmd == "poner":
             poner(x.etapa, x.modelo, x.cliente, x.quien)
             print("ok")
+        elif x.cmd == "estacion":
+            print(estacion(x.proveedor))
     except Rechazo as e:
         print(str(e), file=sys.stderr)
         return 2

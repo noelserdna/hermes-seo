@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Calendario de actualizaciones de Google (panel de estado, sin red: copia en tests/dobles) y sus avisos en la
-# comparación de un cambio, el veredicto de una tanda, el parte y la memoria de la web.
+# comparación de un cambio, el veredicto de una tanda, el parte y la memoria de la web. Y el freno: cuándo no se lanzan
+# tandas ni se proponen cambios de búsqueda (en curso, recién terminada o anunciada).
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
@@ -68,4 +69,31 @@ s=importlib.util.spec_from_file_location('hseo_parte','$ROOT/plugin/hermes-seo/h
 p=m.generar('web');print(m.texto(p))")
 echo "$P" | grep -q "no atribuir el cambio" && ok "parte: aviso de la actualización en los 28 días" || bad "parte (aviso)"
 echo "$P" | grep -q "December 2026 core update" && ok "parte: la anunciada sale como aviso aparte" || bad "parte (anunciada)"
+echo "$P" | grep -q "Sin propuestas de búsqueda: Google ha anunciado «December 2026 core update»" && ! echo "$P" | grep -q "Nada que proponer" \
+  && ok "parte: con el freno puesto dice por qué no hay propuestas de búsqueda" || bad "parte (freno)"
+# freno: en curso, terminada hace 3 y 10 días, anunciada (el calendario del doble y otros de juguete; sin red)
+python3 - "$ROOT/plugin/hermes-seo" <<'PY' && ok "freno: en curso y terminada hace 3 días frenan; a los 10 días no; una anunciada, sí; sin calendario, no" || bad "freno"
+import importlib.util, sys
+from datetime import date
+from pathlib import Path
+P = Path(sys.argv[1]); sys.path.insert(0, str(P))
+s = importlib.util.spec_from_file_location("hseo_google", P / "hseo_google.py"); G = importlib.util.module_from_spec(s); sys.modules["hseo_google"] = G; s.loader.exec_module(G)
+# el doble: la de noviembre terminó el 24-11 y ese día se anunció la de diciembre
+f = G.freno(date(2026, 11, 27))
+assert f["frena"] and f["clase"] == "reciente" and "November 2026 core update" in f["motivo"] and "hace 3 días" in f["motivo"], f
+f = G.freno(date(2026, 12, 4))
+assert f["frena"] and f["clase"] == "anunciada" and "December 2026 core update" in f["motivo"], f   # a los 10 días ya solo frena la anunciada
+cal = lambda *a: (lambda: list(a))
+nov = {"nombre": "November 2026 core update", "inicio": "2026-11-10", "fin": "2026-11-24", "estado": "terminada"}
+G.calendario = cal(nov)
+assert G.freno(date(2026, 11, 27))["clase"] == "reciente" and G.freno(date(2026, 11, 30))["frena"]
+assert not G.freno(date(2026, 12, 1))["frena"] and not G.freno(date(2026, 12, 4))["frena"]          # 7 y 10 días después
+assert not G.freno(date(2026, 11, 5))["frena"]                                                      # antes de que empezara
+G.calendario = cal(nov, {"nombre": "Spam update", "inicio": "2026-12-01", "fin": None, "estado": "en curso"})
+f = G.freno(date(2026, 12, 4))
+assert f["frena"] and f["clase"] == "en-curso" and "desplegando «Spam update»" in f["motivo"] and f["actualizacion"]["inicio"] == "2026-12-01", f
+G.calendario = cal()
+assert G.freno() == {"frena": False, "clase": "", "actualizacion": None, "motivo": ""}
+PY
+si "freno por la línea de órdenes" "$G freno | jq -e '.frena == true and .clase == \"anunciada\"'"
 exit $fail

@@ -8,6 +8,10 @@ puertas (__init__) le da un turno en su tema con el resultado y lo que dejó apu
 Se despierta solo con algo apuntado: una puerta sin seguimiento no gasta un turno.
 Cuándo está listo: puerta firmada (aprobada, descartada…), con error, o cerrada como informe o caducada. Si se
 pidieron cambios, espera a la puerta siguiente del mismo encargo; si se sustituyó, también.
+
+Solo cuenta lo que se cierre DESPUÉS de apuntar. Una puerta que ya estaba cerrada no despierta nada: si el encargo ya
+terminó, la orden se rechaza y dice cómo acabó («hazlo ahora»); si sigue vivo (se está rehaciendo), espera a su puerta
+siguiente. Antes saltaba al momento con la puerta vieja y parecía un descarte (12-12-2026).
 """
 from __future__ import annotations
 
@@ -52,19 +56,43 @@ def apuntar(cliente: str, objetivo: str, texto: str, quien: str = "") -> dict:
     if not 3 <= len(texto) <= 1500:
         raise Rechazo("Di qué hay que hacer después (entre 3 y 1500 caracteres)")
     puerta = encargo = None
+    ya_cerradas = []
     if objetivo.startswith("g"):
         p = PU.leer(objetivo)
         if p["cliente"] != cliente:
             raise Rechazo(f"La puerta {objetivo} no es de {cliente}")
+        if _cerrada(p):
+            raise Rechazo(f"La puerta {objetivo} ya está {_cerrada(p)[:300]}. No hay nada que esperar: si sigue teniendo "
+                          "sentido con ese resultado, hazlo ahora")
         puerta, encargo = objetivo, p.get("encargo")
     else:
         if not _cargar("hseo_encargos").carpeta(cliente, objetivo).exists():
             raise Rechazo(f"{cliente} no tiene el encargo {objetivo}")
         encargo = objetivo
+        suyas = _puertas_de(cliente, encargo)
+        ya_cerradas = [q["id"] for q in suyas if _cerrada(q)]
+        if suyas and _cerrada(suyas[-1]) and _terminado(cliente, encargo):
+            raise Rechazo(f"El encargo {encargo} ya terminó: su última puerta está {_cerrada(suyas[-1])[:300]}. No hay "
+                          "nada que esperar: si sigue teniendo sentido con ese resultado, hazlo ahora")
     s = {"id": "s" + secrets.token_hex(4), "cliente": cliente, "encargo": encargo, "puerta": puerta, "texto": texto,
-         "quien": quien, "ts": B.ahora(), "intentos": 0}
+         "quien": quien, "ts": B.ahora(), "intentos": 0, **({"ya_cerradas": ya_cerradas} if ya_cerradas else {})}
     B.escribir(_f(), _todos() + [s])
     return s
+
+
+def _puertas_de(cliente: str, encargo: str) -> list:
+    """Las puertas de un encargo, de la más antigua a la más nueva."""
+    PU = _cargar("hseo_puertas")
+    return sorted((q for q in PU.puertas(TODAS) if q.get("encargo") == encargo and q.get("cliente") == cliente),
+                  key=lambda q: str(q.get("creada", "")))
+
+
+def _terminado(cliente: str, encargo: str) -> bool:
+    """¿El encargo ya no va a abrir otra puerta? (cerrado o descartado). Si no se puede leer, no se da por terminado."""
+    try:
+        return _cargar("hseo_encargos").leer(cliente, encargo).get("estado") in ("cerrado", "descartado")
+    except Exception:   # noqa: BLE001
+        return False
 
 
 def pendientes(cliente: str | None = None) -> list:
@@ -84,8 +112,8 @@ def _puerta_de(s: dict) -> dict | None:
                             and str(q.get("creada", "")) > str(p.get("creada", ""))), key=lambda q: str(q.get("creada", "")))
             return otras[-1] if otras else None
         return p
-    ps = sorted((q for q in PU.puertas(TODAS) if q.get("encargo") == s["encargo"] and q["cliente"] == s["cliente"]),
-                key=lambda q: str(q.get("creada", "")))
+    # las que ya estaban cerradas al apuntar no cuentan: se espera a la siguiente
+    ps = [q for q in _puertas_de(s["cliente"], s["encargo"]) if q["id"] not in (s.get("ya_cerradas") or [])]
     return ps[-1] if ps else None
 
 
@@ -114,8 +142,21 @@ def listos() -> list:
     return out
 
 
+COMO_ACABO = {"acepto": "APROBADA", "cambio": "APROBADA", "algunas": "APROBADA EN PARTE", "descarto": "DESCARTADA",
+              "rechazo": "DESCARTADA", "ignoro": "IGNORADA"}
+
+
+def _en_una_palabra(p: dict) -> str:
+    """Cómo acabó, lo primero y en una palabra, para que no se confunda una aprobación con un descarte."""
+    if p.get("estado") == "error":
+        return "FALLÓ"
+    if p.get("estado") in ("informe", "caducada"):
+        return "CERRADA SIN DECISIÓN"
+    return COMO_ACABO.get((p.get("decision") or {}).get("verbo"), "CERRADA")
+
+
 def texto_aviso(s: dict, p: dict, fin: str) -> str:
-    return (f"[Aviso automático de hermes-seo, no lo escribe la persona] La puerta «{p.get('titulo', '')}» de "
+    return (f"[Aviso automático de hermes-seo, no lo escribe la persona] {_en_una_palabra(p)}. La puerta «{p.get('titulo', '')}» de "
             f"{s['cliente']} está {fin[:600]}\n\nDejaste apuntado para después: «{s['texto']}»\n\n"
             "Hazlo ahora si sigue teniendo sentido con ese resultado (si la puerta se descartó o falló, no lo hagas: "
             "explícalo). Después cuéntaselo a la persona en corto, con el siguiente paso.")

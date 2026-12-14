@@ -8,6 +8,7 @@ llama a actualizar(), que solo descarga si la copia tiene más de 20 h; si la re
   hseo_google.py actualizar [--forzar]          descarga y guarda el calendario
   hseo_google.py ver                            el calendario guardado
   hseo_google.py solapes AAAA-MM-DD AAAA-MM-DD  actualizaciones que se solapan con ese periodo
+  hseo_google.py freno                          ¿hay que frenar los cambios de búsqueda hoy? (y por qué)
   hseo_google.py docs [--dias N] [--forzar]     cambios recientes de la documentación de Google Search
 
 El registro de cambios de la documentación (https://developers.google.com/search/updates) es la fuente de «qué ha
@@ -16,6 +17,10 @@ memoria cambios que no están ahí. Se lee la página y no su RSS, que va con d�
 
 Estados: «terminada» (con fin), «en curso» (empezó y no ha terminado) y «anunciada» (Google la preanuncia: su
 «begin» es la fecha del anuncio, no del despliegue, y no cuenta como solape hasta que empiece de verdad).
+
+Freno: mientras hay una «en curso», los DIAS_FRENO días siguientes a que termine, o con una «anunciada», no se lanzan
+tandas ni se proponen cambios de búsqueda: lo que se mueva puede ser de Google y no se podría medir. freno() solo
+informa; quien frena es hseo_tandas.lanzar() (con salida --forzar "<motivo>") y hseo_parte.propuestas().
 """
 from __future__ import annotations
 
@@ -33,6 +38,7 @@ from pathlib import Path
 AQUI = Path(__file__).resolve().parent
 URL = "https://status.search.google.com/incidents.json"
 FRESCO_S = 20 * 3600
+DIAS_FRENO = 7   # días que se espera tras terminar una actualización: los resultados tardan en asentarse
 URL_DOCS = "https://developers.google.com/search/updates"
 MESES = {m: i + 1 for i, m in enumerate(["January", "February", "March", "April", "May", "June", "July", "August",
                                          "September", "October", "November", "December"])}
@@ -186,6 +192,31 @@ def anunciadas() -> list:
     return [a for a in calendario() if a.get("estado") == "anunciada"]
 
 
+def freno(hoy: date | None = None) -> dict:
+    """¿Se frenan hoy los cambios de búsqueda? {"frena", "motivo", "clase", "actualizacion"}. Frena con una
+    actualización «en curso», con una terminada hace menos de DIAS_FRENO días o con una «anunciada» (decisión del
+    dueño, 14-12: lanzar con el despliegue a punto de empezar es medir a ciegas). Sin calendario descargado no frena.
+    No frena artículos nuevos ni arreglos técnicos: solo lo consultan las tandas y las propuestas de búsqueda."""
+    hoy = hoy or datetime.now(timezone.utc).date()
+    cal = calendario()
+    for a in cal:
+        if a.get("estado") == "en curso" and str(a.get("inicio") or "") <= hoy.isoformat():
+            return {"frena": True, "clase": "en-curso", "actualizacion": a,
+                    "motivo": f"Google está desplegando «{a['nombre']}» (desde el {a['inicio']}, aún en curso)"}
+    for a in cal:
+        if a.get("estado") == "terminada" and a.get("fin"):
+            n = (hoy - date.fromisoformat(a["fin"])).days
+            if 0 <= n < DIAS_FRENO:
+                return {"frena": True, "clase": "reciente", "actualizacion": a,
+                        "motivo": f"la actualización de Google «{a['nombre']}» terminó el {a['fin']}, hace {n} día{'s' if n != 1 else ''} "
+                                  f"(se esperan {DIAS_FRENO} a que los resultados se asienten)"}
+    for a in cal:
+        if a.get("estado") == "anunciada":
+            return {"frena": True, "clase": "anunciada", "actualizacion": a,
+                    "motivo": f"Google ha anunciado «{a['nombre']}» (aviso del {a['inicio']}) y puede empezar en cualquier momento"}
+    return {"frena": False, "clase": "", "actualizacion": None, "motivo": ""}
+
+
 def wiki_texto(n: int = 12) -> str:
     """Cuerpo de la página de la memoria de cada web (la misma en todas: es global)."""
     cal = calendario()
@@ -214,6 +245,9 @@ def main(argv=None) -> int:
         return 0
     if a[:1] == ["solapes"] and len(a) == 3:
         print(json.dumps({"solapes": solapes(a[1], a[2]), "aviso": aviso(a[1], a[2])}, ensure_ascii=False, indent=1))
+        return 0
+    if a[:1] == ["freno"]:
+        print(json.dumps(freno(), ensure_ascii=False, indent=1))
         return 0
     print(__doc__, file=sys.stderr)
     return 2

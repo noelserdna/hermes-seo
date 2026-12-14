@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Adaptadores de publicación (lo que ejecuta el notario al aprobar «Publicar»): entrega, repo-pr y WordPress, con la
-# política «antes de publicar», la pausa y cambios.jsonl. Sin red: repo git local, gh falso y un WordPress falso.
+# política «antes de publicar», la pausa y cambios.jsonl; y el despliegue comprobado (la página, no el silencio del
+# registro). Sin red: repo git local, gh falso, un WordPress falso y un lector de páginas inyectado.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T=$(mktemp -d)
@@ -108,4 +109,183 @@ encargo wpweb enc2 '{"tipo":"actualizacion","url":"https://wp.test/existente/","
 py wpweb enc2 | grep -q "actualizada" && grep -q 'POST /wp-json/wp/v2/posts/7' "$T/wp" && ok "wordpress: actualiza la entrada que ya existe" || bad "wordpress: actualización"
 encargo wpweb enc3 '{"tipo":"actualizacion","url":"https://wp.test/no-existe/","contenido":"borrador.md"}'
 R=$(py wpweb enc3); echo "$R" | grep -q "No encuentro en WordPress" && ok "wordpress: no inventa una página que no existe" || bad "wordpress: $R"
+# ── despliegue comprobado, no deducido ──
+# Incidente del 14-12-2026: tres PR ya publicados salieron como «⚠️ Sin publicar» porque el registro del despliegue se
+# quedó en DESPLIEGUE_EN_CURSO y a las 2 h de silencio se dio por fallido. Ahora se mira la página (lector inyectado:
+# aquí no hay red) y, si no se puede saber, es «sin confirmar», no «falló».
+export HSEO_SIN_RED=1
+$C alta desp desp.com --estado repo >/dev/null
+$C config desp capacidades.publicacion "{\"adaptador\":\"repo-pr\",\"repo\":\"$T/web\",\"desplegar\":\"desplegar.sh {pr}\"}" >/dev/null
+mkdir -p "$HERMES_SEO_HOME/clientes/desp/extensiones"
+printf '#!/usr/bin/env bash\necho ">> Pruebas"\n' > "$HERMES_SEO_HOME/clientes/desp/extensiones/desplegar.sh"
+encargo desp desp1 '{"tipo":"nuevo","titulo":"Qué es X","url":"https://desp.com/blog/que-es-x","pr":"https://github.com/ejemplo/web/pull/9","clase":"articulo","hipotesis":"h"}'
+R=$(py desp desp1); sleep 1
+echo "$R" | grep -q "despliegue lanzado" && ! grep -qs '"encargo": "desp1"' "$HERMES_SEO_HOME/clientes/desp/cambios.jsonl" && ok "al lanzar el despliegue todavía no se apunta en cambios.jsonl" || bad "cambios.jsonl al lanzar ($R)"
+
+python3 - "$ROOT/plugin/hermes-seo" <<'PY' && ok "comprobar_publicado: 200 e indexable, bien; noindex, canónica ajena, 404 o título distinto, mal; sin poder mirar, no se sabe" || bad "comprobar_publicado"
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import hseo_publicacion as PUB
+U = "https://desp.com/blog/que-es-x"
+BIEN = ('<html><head><title>Qué es X | Desp</title><meta name="description" content="x">'
+        '<link rel="canonical" href="https://www.desp.com/blog/que-es-x/"></head><body><h1>Qué es X</h1></body></html>')
+def pagina(html=BIEN, estado=200, cab=None, final=None):
+    return lambda url: {"estado": estado, "url_final": final or url, "cabeceras": cab or {}, "html": html}
+c = PUB.comprobar_publicado([U], "Qué es X", pagina())
+assert c["ok"] is True and c["paginas"][0]["ok"] and not c["problemas"], c       # canónica propia (con www y barra)
+c = PUB.comprobar_publicado(U, None, pagina(BIEN.replace("<head>", "<head><meta content='noindex, follow' name='robots'>")))
+assert c["ok"] is False and "noindex (meta robots)" in c["texto"], c
+c = PUB.comprobar_publicado([U], None, pagina(cab={"x-robots-tag": "noindex"}))
+assert c["ok"] is False and "X-Robots-Tag" in c["texto"], c
+c = PUB.comprobar_publicado([U], None, pagina(BIEN.replace("/blog/que-es-x/", "/blog/otra/")))
+assert c["ok"] is False and "canónica apunta a otra página" in c["texto"], c
+c = PUB.comprobar_publicado([U], None, pagina(BIEN.replace('<link rel="canonical" href="https://www.desp.com/blog/que-es-x/">', "")))
+assert c["ok"] is True, c                                                          # sin canónica no es un problema
+c = PUB.comprobar_publicado([U], None, pagina("", 404))
+assert c["ok"] is False and "responde 404" in c["texto"], c
+c = PUB.comprobar_publicado([U], "Otro título", pagina())
+assert c["ok"] is False and "título esperado" in c["texto"], c
+c = PUB.comprobar_publicado([U], None, lambda url: {"estado": 0, "error": "sin red"})
+assert c["ok"] is None and not c["problemas"], c
+assert PUB.comprobar_publicado([], None, pagina())["ok"] is None
+assert PUB.comprobar_publicado([U])["ok"] is None                                  # el lector de verdad, con HSEO_SIN_RED: no sale a la red
+def revienta(url):
+    raise RuntimeError("boom")
+assert PUB.comprobar_publicado([U], None, revienta)["ok"] is None                  # nunca lanza
+vistas = []
+PUB.comprobar_publicado([U + str(i) for i in range(9)], None, lambda u: vistas.append(u) or {"estado": 200, "html": ""})
+assert len(vistas) == PUB.COMPROBAR_MAX
+PY
+
+python3 - "$ROOT/plugin/hermes-seo" <<'PY' && ok "despliegue: un registro que calla más de 2 h no es «falló»: publicado si la web lo confirma, «sin confirmar» si no se puede saber" || bad "estado_despliegue"
+import json, os, sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import hseo_publicacion as PUB
+W = Path(os.environ["HERMES_SEO_HOME"]) / "clientes/desp"
+log = W / "logs" / "desplegar-desp1.log"
+def registro(texto, horas=0.0):
+    log.parent.mkdir(parents=True, exist_ok=True); log.write_text(texto)
+    t = time.time() - horas * 3600; os.utime(log, (t, t))
+BIEN = '<html><head><title>Qué es X | Desp</title></head><body><h1>Qué es X</h1></body></html>'
+pagina = lambda html=BIEN, estado=200: (lambda url: {"estado": estado, "url_final": url, "cabeceras": {}, "html": html})
+caida = lambda url: {"estado": 0, "error": "sin red"}
+nose, fusionado, abierto = (lambda s, p: None), (lambda s, p: True), (lambda s, p: False)
+E = lambda **kw: PUB.estado_despliegue("desp", "desp1", **kw)
+EN_CURSO = ">> Pruebas\n⚠️ aviso que no es un fallo\nOK publicado: «Qué es X» (PR #9)\nDESPLIEGUE_EN_CURSO job-1\n"
+
+registro(EN_CURSO)                                             # reciente: sigue, aunque lleve un ⚠️ por medio
+assert E(lector=caida, fusionado=nose) is None
+registro(EN_CURSO, horas=3)                                    # el caso real: registro correcto y 3 h de silencio
+r = E(lector=caida, fusionado=nose)                            # no se puede mirar: sin confirmar, nunca «falló»
+assert r["estado"] == "sin-confirmar" and r["ok"] is False and not r["liga"] and "OK publicado" in r["texto"], r
+assert "No lo doy por fallido" in r["texto"]
+r = E(lector=pagina(), fusionado=nose)                         # la página responde bien: publicado
+assert r["ok"] is True and r["estado"] == "publicado" and r["confirmado"] == "web" and "comprobado en la" in r["texto"], r
+r = E(lector=pagina(BIEN.replace("<head>", '<head><meta name="robots" content="noindex">')), fusionado=fusionado)
+assert r["estado"] == "sin-confirmar" and any("noindex" in a for a in r["avisos"]) and "el PR está fusionado" in r["texto"], r
+r = E(lector=pagina("", 404), fusionado=abierto)
+assert r["estado"] == "sin-confirmar" and "sin fusionar" in r["texto"] and "responde 404" in r["texto"], r
+
+# una página que ya existía (actualización) y un registro sin «OK publicado»: que responda 200 no prueba nada
+pub = W / "encargos/desp1/publicacion.json"; original = pub.read_text()
+pub.write_text(json.dumps({**json.loads(original), "tipo": "actualizacion"}))
+registro(">> Pruebas\n", horas=3)
+assert E(lector=pagina(), fusionado=nose)["estado"] == "sin-confirmar"
+assert E(lector=pagina(), fusionado=fusionado)["estado"] == "publicado"    # con el PR fusionado, sí
+pub.write_text(original)
+
+# con DESPLIEGUE_OK se mira además la página: un noindex es un aviso, no cambia el resultado
+registro(">> Pruebas\nOK publicado: «Qué es X» (PR #9)\nDESPLIEGUE_OK 1\n")
+r = E(lector=pagina())
+assert r["ok"] is True and r["estado"] == "publicado" and r["avisos"] == [], r
+r = E(lector=pagina(BIEN.replace("<head>", '<head><meta name="robots" content="noindex">')))
+assert r["ok"] is True and len(r["avisos"]) == 1 and "noindex" in r["avisos"][0], r
+assert E(lector=caida)["avisos"] == []                         # no se pudo mirar: sin aviso (no se inventa)
+# si la política de la web dice que ahora sirve una copia, no se mira (daría un aviso falso)
+(W / "extensiones/ventana.sh").write_text('#!/usr/bin/env bash\necho "hay partido"; exit 1\n')
+cfg = json.loads((W / "cliente.json").read_text()); cfg.setdefault("politicas", {})["antes_de_publicar"] = "ventana.sh"
+(W / "cliente.json").write_text(json.dumps(cfg))
+def no_mirar(url):
+    raise AssertionError("no debía mirar la web")
+assert E(lector=no_mirar)["avisos"] == []
+registro(EN_CURSO, horas=3)
+r = E(lector=no_mirar, fusionado=fusionado)
+assert r["estado"] == "sin-confirmar" and "hay partido" in r["texto"], r
+cfg["politicas"].pop("antes_de_publicar"); (W / "cliente.json").write_text(json.dumps(cfg))
+
+registro(">> Pruebas\nERROR los tests fallan\nDESPLIEGUE_FALLO\n")            # un fallo dicho por el registro sigue siendo un fallo
+r = E(lector=pagina())
+assert r["estado"] == "fallo" and r["ok"] is False and "tests fallan" in r["texto"], r
+registro("DESPLIEGUE_MODO_LIGA\n")
+assert E()["estado"] == "liga" and E()["liga"] is True
+PY
+
+python3 - "$ROOT/plugin/hermes-seo" <<'PY' && ok "cambios.jsonl se escribe al TERMINAR el despliegue, con su resultado y su hora, una sola vez; si falló, no" || bad "cambios.jsonl al terminar"
+import json, os, sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import hseo_publicacion as PUB
+W = Path(os.environ["HERMES_SEO_HOME"]) / "clientes/desp"
+log = W / "logs" / "desplegar-desp1.log"
+cambios = lambda: [json.loads(l) for l in (W / "cambios.jsonl").read_text().splitlines()] if (W / "cambios.jsonl").exists() else []
+log.write_text("ERROR x\nDESPLIEGUE_FALLO\n")
+assert PUB.cerrar_despliegue("desp", "desp1", PUB.estado_despliegue("desp", "desp1"), "Ana (correo)") is False and cambios() == []
+assert PUB.cerrar_despliegue("desp", "desp1", {"ok": False, "estado": "sin-confirmar", "texto": "?"}, "Ana") is False and cambios() == []
+log.write_text(">> Pruebas\nOK publicado: «Qué es X» (PR #9)\nDESPLIEGUE_OK 1\n")
+t = time.time() - 5400; os.utime(log, (t, t))                # el despliegue acabó hace hora y media
+r = PUB.estado_despliegue("desp", "desp1", lector=lambda u: {"estado": 200, "url_final": u, "cabeceras": {}, "html": ""})
+assert PUB.cerrar_despliegue("desp", "desp1", r, "Ana (correo)") is True
+c, = cambios()
+assert c["encargo"] == "desp1" and c["id"] == "c-desp1" and c["clase"] == "articulo" and c["hipotesis"] == "h", c
+assert c["url"] == "https://desp.com/blog/que-es-x" and c["firma"] == "Ana (correo)" and c["adaptador"] == "repo-pr", c
+assert c["despliegue"] == "publicado" and "OK publicado" in c["resultado"], c
+assert c["ts"] == time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(t))), c    # la hora en que acabó, no la de ahora
+assert PUB.cerrar_despliegue("desp", "desp1", r, "Ana (correo)") is False and len(cambios()) == 1    # no se repite
+PY
+
+python3 - "$ROOT/plugin/hermes-seo" <<'PY' && ok "el bucle: «sin confirmar» se dice una vez (no «falló»), se vuelve a mirar en silencio y, al confirmarse, avisa y apunta el cambio" || bad "bucle del despliegue"
+import asyncio, json, os, sys, time, types
+from pathlib import Path
+P = Path(sys.argv[1]); sys.path.insert(0, str(P.parent))
+g = types.ModuleType("gateway"); gs = types.ModuleType("gateway.session"); gw = types.ModuleType("gateway.wake")
+gs.SessionSource = object; gw.deliver_wake = None
+sys.modules.update({"gateway": g, "gateway.session": gs, "gateway.wake": gw})
+import importlib.util
+spec = importlib.util.spec_from_file_location("hermes_seo", P / "__init__.py", submodule_search_locations=[str(P)])
+M = importlib.util.module_from_spec(spec); sys.modules["hermes_seo"] = M; spec.loader.exec_module(M)
+PU, PUB, B = M._cargar("hseo_puertas"), M._cargar("hseo_publicacion"), M._cargar("hseo_base")
+W = Path(os.environ["HERMES_SEO_HOME"]) / "clientes/desp"
+(W / "cambios.jsonl").unlink()
+log = W / "logs" / "desplegar-desp1.log"
+log.write_text(">> Pruebas\nDESPLIEGUE_EN_CURSO job-1\n"); t = time.time() - 3 * 3600; os.utime(log, (t, t))
+enviados = []
+class Bot:
+    async def send_message(self, **kw): enviados.append(kw)
+gid = PU.abrir("desp", tipo="publicar", titulo="🚀 Qué es X", texto="x")["id"]
+p = PU.leer(gid); p.update(estado="firmada", encargo="desp1", firma="Ana (correo)", resultado="PR https://x/pull/9 · despliegue lanzado",
+                           telegram=[{"chat": 111, "msg": 4242}]); B.escribir(PU.indice(gid), p)
+corre = lambda: asyncio.run(M._resultado_despliegue(Bot(), PU.leer(gid)))
+PUB._pr_fusionado = lambda s, pub: None
+PUB._leer_web = lambda url, espera=8: {"estado": 0, "error": "sin red"}
+corre()
+d = PU.leer(gid)["despliegue"]
+assert d["estado"] == "sin-confirmar" and len(enviados) == 1 and enviados[0]["text"].startswith("❓"), (d, enviados)
+assert "falló" not in enviados[0]["text"] and enviados[0]["reply_to_message_id"] == 4242
+assert not (W / "cambios.jsonl").exists()                                   # sin confirmar no es un cambio publicado
+corre(); assert len(enviados) == 1                                          # aún no toca volver a mirar
+p = PU.leer(gid); p["despliegue"]["visto"] = 0; B.escribir(PU.indice(gid), p)
+corre(); assert len(enviados) == 1 and PU.leer(gid)["despliegue"]["visto"] > 0   # miró, sigue sin saberse: calla
+p = PU.leer(gid); p["despliegue"]["visto"] = 0; B.escribir(PU.indice(gid), p)
+PUB._leer_web = lambda url, espera=8: {"estado": 200, "url_final": url, "cabeceras": {}, "html": "<title>Qué es X</title>"}
+corre()
+d = PU.leer(gid)["despliegue"]
+assert d["estado"] == "publicado" and d["ok"] is True and len(enviados) == 2 and enviados[1]["text"].startswith("✅"), (d, enviados)
+c, = [json.loads(l) for l in (W / "cambios.jsonl").read_text().splitlines()]
+assert c["encargo"] == "desp1" and c["firma"] == "Ana (correo)" and c["despliegue"] == "publicado", c
+corre(); assert len(enviados) == 2                                          # y ya no se toca más
+avisos = [json.loads(l) for l in (Path(os.environ["HERMES_SEO_HOME"]) / "contadores.jsonl").read_text().splitlines()]
+assert [a["tipo"] for a in avisos if a["clase"] == "aviso" and a.get("canal") == "telegram"] == ["resultado", "resultado"], avisos
+PY
 exit $fail
