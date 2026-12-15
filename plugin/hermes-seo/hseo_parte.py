@@ -307,7 +307,10 @@ def generar(slug: str, ahora: float | None = None) -> dict:
         pass
     freno = _freno()
     omitidas: list = []
-    props = propuestas(slug, r, sin_gsc, freno, omitidas)
+    observa = bool((cfg.get("politicas") or {}).get("solo_observar"))   # solo se mide: ni propuestas ni «no tocar»
+    props = [] if observa else propuestas(slug, r, sin_gsc, freno, omitidas)
+    if observa:
+        omitidas = []
     ia_google = {}
     try:   # la IA de Google según Search Console (exportación mensual del panel: la API no la da)
         IG = _cargar("hseo_ia_google")
@@ -326,7 +329,7 @@ def generar(slug: str, ahora: float | None = None) -> dict:
             "aplazados": _aplazados(slug),
             "incidencias": [{"texto": i.get("texto", ""), "desde": str(i.get("creada", ""))[:10], "mano": i.get("mano", "")} for i in vivas],
             "sin_gsc": sin_gsc, "arranque": dias_datos if r.get("hay_datos") and dias_datos < DIAS_ARRANQUE else None,
-            "propuestas": props}
+            "solo_observar": observa, "propuestas": props}
 
 
 def texto(parte: dict) -> str:
@@ -384,6 +387,8 @@ def texto(parte: dict) -> str:
         l.append("")
         l.append("Propuestas (responde «haz la 1», «haz la 2»…):")
         l += [f"{i}. {p['texto']}" for i, p in enumerate(parte["propuestas"], 1)]
+    elif parte.get("solo_observar"):
+        l.append("👁 Web en observación: solo se siguen sus datos; no se propone ni se cambia nada.")
     elif parte.get("sin_gsc"):
         l.append("Sin propuestas esta semana: los datos de Google están parados (arriba) y no propongo sobre cifras viejas.")
     elif parte.get("arranque") is not None:

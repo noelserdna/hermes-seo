@@ -201,6 +201,8 @@ def validar(cfg: dict) -> list:
     pol = cfg.get("politicas") or {}
     if not isinstance(pol.get("pausado", False), bool):
         e.append("politicas.pausado: true o false")
+    if not isinstance(pol.get("solo_observar", False), bool):
+        e.append("politicas.solo_observar: true o false")
     if pol.get("congelado_hasta") and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(pol["congelado_hasta"])):
         e.append("politicas.congelado_hasta: fecha AAAA-MM-DD o vacío")
     if not isinstance(pol.get("tope_semanal", 0), int) or pol.get("tope_semanal", 0) < 0:
@@ -336,6 +338,8 @@ def resumen(cfg: dict) -> str:
     extra = []
     if pol.get("pausado"):
         extra.append("⏸ en pausa")
+    if pol.get("solo_observar"):
+        extra.append("👁 solo observación")
     if pol.get("congelado_hasta"):
         extra.append(f"🧊 sin piezas nuevas hasta {pol['congelado_hasta']}")
     return (f"{cfg['nombre']} ({cfg['dominio']}) · web {cfg['estado_web']} · "

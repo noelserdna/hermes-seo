@@ -321,6 +321,9 @@ def politicas(pid: str, slug: str, excepcion: bool = False, hoy: date | None = N
     pol = cfg.get("politicas") or {}
     if pol.get("pausado"):
         raise Rechazo(f"{cfg['nombre']} está en pausa: no se lanza nada hasta reanudarlo")
+    if pol.get("solo_observar") and not excepcion:   # web que solo se mide: ni piezas ni cambios ni estudios
+        raise Rechazo(f"{cfg['nombre']} está en solo observación: se recogen sus datos y no se lanza nada "
+                      "(para cambiarlo: hseo config <web> politicas.solo_observar false)")
     p = cargar(pid, slug)
     if not p.get("nueva_pieza") or excepcion:
         return

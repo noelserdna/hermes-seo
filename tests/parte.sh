@@ -99,6 +99,20 @@ assert "no propongo sobre cifras viejas" in PA.texto(parte) or parte["propuestas
 (D / "incidencias" / "acceso-search-console.json").unlink()
 parte = PA.generar("web"); parte["cifras"]["anterior"]["dias"] = 21
 assert "sin comparación: del periodo anterior solo hay 21 días" in PA.texto(parte) and "%)" not in PA.texto(parte).splitlines()[1]
+# solo observación: el parte trae las cifras y ninguna propuesta, y no se puede lanzar nada
+PL = m("hseo_pipelines"); C = PL._cargar("hseo_clientes")
+antes = PA.generar("web"); assert antes["propuestas"], "la web de prueba debería tener propuestas"
+C.config("web", "politicas.solo_observar", "true")
+parte = PA.generar("web"); tx = PA.texto(parte)
+assert parte["solo_observar"] and parte["propuestas"] == [] and parte["cifras"] and "Web en observación" in tx and "haz la 1" not in tx, tx
+assert "solo observación" in C.resumen(C.leer("web"))
+try:
+    PL.politicas("actualizacion", "web"); raise SystemExit("solo observación debería rechazar el lanzamiento")
+except PL.Rechazo as e:
+    assert "solo observación" in str(e)
+PL.politicas("actualizacion", "web", excepcion=True)
+C.config("web", "politicas.solo_observar", "false")
+assert PA.generar("web")["propuestas"]
 PY
 # ---------- cobertura de consultas, referencias estables de las propuestas, freno de Google y páginas que suben ----------
 python3 "$P/hseo_clientes.py" alta web3 web3.com --estado repo --nombre "Web Tres" >/dev/null
