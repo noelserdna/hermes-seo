@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # De punta a punta sin IA: lanzar un encargo (tarjetas encadenadas en el tablero del cliente), ejecutar sus etapas con
 # un ejecutor falso, abrir la puerta al acabar, decidir, deshacer, firmar y lo que hace el notario
-# (aprobar, rehacer con cambios, lanzar la pipeline siguiente, descartar).
+# (aprobar, rehacer con cambios, lanzar la pipeline siguiente, descartar). La convergencia de una pieza (ficha, tope de
+# palabras, reescritura única, puerta no-converge), con sus casos reales, está en tests/convergencia.sh.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
@@ -45,7 +46,7 @@ si "done sin su salida es un fallo" "echo '$r' | jq -e '.outcome == \"failed\" a
 si "el encargo queda parado" "jq -e '.estado == \"parado\"' $D/encargo.json"
 si "etapas.jsonl lo apunta" "[ \$(wc -l < $HERMES_SEO_HOME/clientes/web/etapas.jsonl) = 3 ]"
 no "una etapa que no es del encargo" "bash $ROOT/etapa.sh web $EID inventada | tail -1 | jq -e '.outcome == \"done\"'"
-for e in verificar revisar-lectura; do bash "$ROOT/etapa.sh" web "$EID" "$e" >/dev/null; done
+for e in revisar-lectura verificar; do bash "$ROOT/etapa.sh" web "$EID" "$e" >/dev/null; done
 bash "$ROOT/etapa.sh" web "$EID" preparar >/dev/null
 r=$(bash "$ROOT/etapa.sh" web "$EID" comprobar | ultima)
 GID=$(echo "$r" | jq -r '.puerta // empty')
@@ -98,7 +99,7 @@ si "rehacer archiva las 5 tarjetas viejas" "[ \$(grep -c 'kanban --board web arc
 si "rehacer crea 5 tarjetas nuevas (redactar → comprobar)" "[ \$(grep -c -- '--idempotency-key $EID-.*-r1' $FALSO_LLAMADAS) = 5 ]"
 si "el feedback llega al prompt de redactar" "bash $ROOT/etapa.sh web $EID redactar >/dev/null && grep -q . $D/.estado/feedback-redactar.txt"
 si "al rehacer, una etapa que no cambia su salida (lo pedido ya estaba) no es un fallo" "FALSO_MODO=sinsalida bash $ROOT/etapa.sh web $EID redactar | tail -1 | jq -e '.outcome == \"done\" and (.resumen | test(\"lo pedido ya estaba\"))'"
-for e in verificar revisar-lectura; do bash "$ROOT/etapa.sh" web "$EID" "$e" >/dev/null; done
+for e in revisar-lectura verificar; do bash "$ROOT/etapa.sh" web "$EID" "$e" >/dev/null; done
 bash "$ROOT/etapa.sh" web "$EID" preparar >/dev/null
 GID2=$(bash "$ROOT/etapa.sh" web "$EID" comprobar | tail -1 | jq -r '.puerta // empty')
 si "segunda ronda: nueva puerta" "[ -n '$GID2' ] && [ '$GID2' != '$GID' ]"
@@ -180,41 +181,47 @@ PY
 no "decidir-local sin --forzar tampoco aprueba" "$PU decidir-local $GJ acepto"
 si "con --forzar y motivo sí, y queda escrito" "$PU decidir-local $GJ acepto --forzar 'lo reviso yo' && grep -q 'lo reviso yo' $HERMES_SEO_HOME/clientes/web/puertas.jsonl"
 si "Jev ya no existe en las puertas" "! grep -q -i jev $ROOT/plugin/hermes-seo/hseo_puertas.py"
-# ── la verificación pide cambios: una vuelta automática a redactar; la segunda vez sigue a la puerta con aviso grave ──
+# ── la verificación pide cambios: UNA reescritura automática a redactar; si la segunda vez sigue igual, no se prepara
+#    ni se abre una puerta de publicar con aviso grave: se abre la puerta no-converge (detalle en tests/convergencia.sh) ──
 RV=$($EN lanzar web articulo --param tema='Vuelta' --excepcion); EV=$(echo "$RV" | jq -r .encargo); DV=$HERMES_SEO_HOME/clientes/web/encargos/$EV
-for e in investigar redactar; do bash "$ROOT/etapa.sh" web "$EV" "$e" >/dev/null; done
+for e in investigar redactar revisar-lectura; do bash "$ROOT/etapa.sh" web "$EV" "$e" >/dev/null; done
 OUT=$(FALSO_MODO=cambios bash "$ROOT/etapa.sh" web "$EV" verificar | tail -1)
-si "CAMBIOS en la verificación: la tarjeta no sigue y el encargo queda en-vuelta" "echo '$OUT' | jq -e '.outcome == \"failed\" and .vuelta == \"redactar\"' && jq -e '.estado == \"en-vuelta\" and .vuelta_pendiente.desde == \"redactar\"' $DV/encargo.json && [ -f $DV/verificacion-1.md ]"
+si "CAMBIOS en la verificación: la tarjeta no sigue y el encargo queda en-vuelta" "echo '$OUT' | jq -e '.outcome == \"failed\" and .vuelta == \"redactar\"' && jq -e '.estado == \"en-vuelta\" and .vuelta_pendiente.desde == \"redactar\" and .reescrituras == 1' $DV/encargo.json && [ -f $DV/verificacion-1.md ] && [ -f $DV/borrador-1.md ]"
 si "etapas.jsonl lo apunta como «cambios», no como fallo" "tail -1 $HERMES_SEO_HOME/clientes/web/etapas.jsonl | jq -e '.resultado == \"cambios\"'"
-si "hseo vueltas la lanza: tarjetas nuevas desde redactar" "python3 $P/hseo_cli.py vueltas | grep -q '$EV' && jq -e '.estado == \"en-curso\" and (.vuelta_pendiente | not)' $DV/encargo.json && grep -q -- '--idempotency-key $EV-redactar-r1' $FALSO_LLAMADAS"
-si "el feedback de la verificación va aparte y llega al redactor" "[ -f $DV/.estado/feedback-verificacion-redactar.txt ] && [ ! -f $DV/.estado/feedback-redactar.txt ] && bash $ROOT/etapa.sh web $EV redactar >/dev/null && grep -q 'fact-check' $DV/.estado/ultimo-prompt.txt && grep -q 'corregir la cifra' $DV/.estado/ultimo-prompt.txt"
+si "hseo vueltas la lanza: tarjetas nuevas desde redactar, sin repetir la revisión de lectura" "python3 $P/hseo_cli.py vueltas | grep -q '$EV' && jq -e '.estado == \"en-curso\" and (.vuelta_pendiente | not)' $DV/encargo.json && grep -q -- '--idempotency-key $EV-redactar-r1' $FALSO_LLAMADAS && grep -q -- '--idempotency-key $EV-verificar-r1' $FALSO_LLAMADAS && ! grep -q -- '--idempotency-key $EV-revisar-lectura-r1' $FALSO_LLAMADAS"
+si "el aviso de la vuelta va aparte y lleva la RUTA del informe entero, no un recorte" "[ -f $DV/.estado/feedback-verificacion-redactar.txt ] && [ ! -f $DV/.estado/feedback-redactar.txt ] && bash $ROOT/etapa.sh web $EV redactar >/dev/null && grep -q 'single rewrite' $DV/.estado/ultimo-prompt.txt && grep -q '$DV/verificacion-1.md' $DV/.estado/ultimo-prompt.txt && grep -q '$DV/lectura.md' $DV/.estado/ultimo-prompt.txt && ! grep -q 'corregir la cifra' $DV/.estado/ultimo-prompt.txt && grep -q 'corregir la cifra' $DV/verificacion-1.md"
 OUT2=$(FALSO_MODO=cambios bash "$ROOT/etapa.sh" web "$EV" verificar | tail -1)
-si "segunda vez CAMBIOS: ya no vuelve, sigue" "echo '$OUT2' | jq -e '.outcome == \"done\"' && jq -e '.estado == \"en-curso\" and .vueltas_verificacion == 1' $DV/encargo.json"
-for e in revisar-lectura; do bash "$ROOT/etapa.sh" web "$EV" "$e" >/dev/null; done
-bash "$ROOT/etapa.sh" web "$EV" preparar >/dev/null
-OUT3=$(FALSO_MODO=cambios bash "$ROOT/etapa.sh" web "$EV" comprobar | tail -1)
-si "la comprobación final ve cambios sin aplicar: vuelve a preparar (una vez, con su propio contador)" "echo '$OUT3' | jq -e '.outcome == \"failed\" and .vuelta == \"preparar\"' && jq -e '.vueltas_comprobar == 1 and .vuelta_pendiente.desde == \"preparar\"' $DV/encargo.json"
-python3 $P/hseo_cli.py vueltas >/dev/null; bash "$ROOT/etapa.sh" web "$EV" preparar >/dev/null
-GV=$(FALSO_MODO=cambios bash "$ROOT/etapa.sh" web "$EV" comprobar | tail -1 | jq -r '.puerta // empty')
-si "y llega a la puerta con el aviso grave (no se puede aprobar)" "[ -n '$GV' ] && $PU ver $GV | jq -e '.revision.graves > 0'"
+GNC=$(echo "$OUT2" | jq -r '.puerta // empty')
+si "segunda vez CAMBIOS: ni otra vuelta ni puerta de publicar; puerta no-converge" "echo '$OUT2' | jq -e '.outcome == \"failed\" and .no_converge and (.vuelta | not)' && jq -e '.estado == \"en-puerta\" and .reescrituras == 1' $DV/encargo.json && $PU ver $GNC | jq -e '.tipo == \"no-converge\" and .al_aprobar == \"nada\" and .rehacer == \"redactar\"' && [ ! -f $DV/publicacion.json ]"
+# ── la comprobación final ve cambios sin aplicar: vuelve a preparar una vez (su propio contador: no es una reescritura) ──
+RC=$($EN lanzar web articulo --param tema='Comprobada' --excepcion); EC=$(echo "$RC" | jq -r .encargo); DC=$HERMES_SEO_HOME/clientes/web/encargos/$EC
+for e in investigar redactar revisar-lectura verificar preparar; do bash "$ROOT/etapa.sh" web "$EC" "$e" >/dev/null; done
+OUT3=$(FALSO_MODO=cambios bash "$ROOT/etapa.sh" web "$EC" comprobar | tail -1)
+si "la comprobación final ve cambios sin aplicar: vuelve a preparar (una vez, con su propio contador)" "echo '$OUT3' | jq -e '.outcome == \"failed\" and .vuelta == \"preparar\"' && jq -e '.vueltas_comprobar == 1 and (.reescrituras // 0) == 0 and .vuelta_pendiente.desde == \"preparar\" and (.vuelta_pendiente.texto | test(\"comprobacion-1.md\"))' $DC/encargo.json"
+python3 $P/hseo_cli.py vueltas >/dev/null; bash "$ROOT/etapa.sh" web "$EC" preparar >/dev/null
+GV=$(FALSO_MODO=cambios bash "$ROOT/etapa.sh" web "$EC" comprobar | tail -1 | jq -r '.puerta // empty')
+si "y llega a la puerta con el aviso grave (no se puede aprobar)" "[ -n '$GV' ] && $PU ver $GV | jq -e '.tipo == \"publicar\" and .revision.graves > 0'"
 # ── la preparación se declara bloqueada (lo pendiente pide reescribir): la vuelta va a redactar, no otra vez a preparar ──
 RB=$($EN lanzar web articulo --param tema='Bloqueada' --excepcion); EB=$(echo "$RB" | jq -r .encargo); DB=$HERMES_SEO_HOME/clientes/web/encargos/$EB
-for e in investigar redactar verificar revisar-lectura preparar; do bash "$ROOT/etapa.sh" web "$EB" "$e" >/dev/null; done
+for e in investigar redactar revisar-lectura verificar preparar; do bash "$ROOT/etapa.sh" web "$EB" "$e" >/dev/null; done
 jq '.vueltas_comprobar = 1' $DB/encargo.json > $DB/e.tmp && mv $DB/e.tmp $DB/encargo.json
 echo '{"error": "BLOQUEADO (sin PR): lectura pide volver a redactar"}' > $DB/publicacion.json
 OUTB=$(bash "$ROOT/etapa.sh" web "$EB" comprobar | tail -1)   # la comprobación aprueba (solo mira la verificación)
-si "preparación bloqueada: vuelve a redactar aunque la vuelta a preparar ya se gastó, con lo que dejó dicho" "echo '$OUTB' | jq -e '.outcome == \"failed\" and .vuelta == \"redactar\"' && jq -e '.vueltas_bloqueo == 1 and .vueltas_comprobar == 1 and .vuelta_pendiente.desde == \"redactar\" and (.vuelta_pendiente.texto | test(\"lectura pide volver a redactar\")) and (.vuelta_pendiente.texto | test(\"lectura.md\"))' $DB/encargo.json"
+si "preparación bloqueada: vuelve a redactar aunque la vuelta a preparar ya se gastó, con lo que dejó dicho y las rutas" "echo '$OUTB' | jq -e '.outcome == \"failed\" and .vuelta == \"redactar\"' && jq -e '.reescrituras == 1 and .vueltas_comprobar == 1 and .vuelta_pendiente.desde == \"redactar\" and (.vuelta_pendiente.texto | test(\"lectura pide volver a redactar\")) and (.vuelta_pendiente.texto | test(\"/lectura.md\")) and (.vuelta_pendiente.texto | test(\"/verificacion-1.md\"))' $DB/encargo.json"
 python3 $P/hseo_cli.py vueltas >/dev/null
-for e in redactar verificar revisar-lectura preparar; do bash "$ROOT/etapa.sh" web "$EB" "$e" >/dev/null; done
+for e in redactar verificar preparar; do bash "$ROOT/etapa.sh" web "$EB" "$e" >/dev/null; done
 echo '{"error": "BLOQUEADO otra vez"}' > $DB/publicacion.json
-GB=$(bash "$ROOT/etapa.sh" web "$EB" comprobar | tail -1 | jq -r '.puerta // empty')
-si "bloqueada por segunda vez: ya no da más vueltas, llega a la puerta con aviso grave (preparación sin completar)" "[ -n '$GB' ] && $PU ver $GB | jq -e '.revision.graves > 0 and ([.revision.avisos[].codigo] | index(\"preparacion-error\"))'"
+OUTB2=$(bash "$ROOT/etapa.sh" web "$EB" comprobar | tail -1); GB=$(echo "$OUTB2" | jq -r '.puerta // empty')
+si "bloqueada por segunda vez: ya no da más vueltas ni abre una puerta de publicar sin nada: puerta no-converge" "[ -n '$GB' ] && echo '$OUTB2' | jq -e '.no_converge and .motivos == [\"bloqueo\"]' && $PU ver $GB | jq -e '.tipo == \"no-converge\" and (.texto | test(\"BLOQUEADO otra vez\"))'"
+# ── encargo anterior al tope único (en marcha al instalar): sus dos contadores viejos cuentan como reescrituras gastadas ──
+RL=$($EN lanzar web articulo --param tema='De antes' --excepcion); EL=$(echo "$RL" | jq -r .encargo); DL=$HERMES_SEO_HOME/clientes/web/encargos/$EL
+for e in investigar redactar; do bash "$ROOT/etapa.sh" web "$EL" "$e" >/dev/null; done
+jq '.vueltas_verificacion = 1' $DL/encargo.json > $DL/e.tmp && mv $DL/e.tmp $DL/encargo.json
+si "un encargo que ya gastó su vuelta con el contador de antes no reescribe otra vez" "FALSO_MODO=cambios bash $ROOT/etapa.sh web $EL verificar | tail -1 | jq -e '.no_converge and (.vuelta | not)'"
+# la revisión mecánica sigue distinguiendo «pidió cambios» de «pidió cambios y están aplicados» (encargos de antes)
 RA=$($EN lanzar web articulo --param tema='Aplicados' --excepcion); EA=$(echo "$RA" | jq -r .encargo)
-for e in investigar redactar; do bash "$ROOT/etapa.sh" web "$EA" "$e" >/dev/null; done
-FALSO_MODO=cambios bash "$ROOT/etapa.sh" web "$EA" verificar >/dev/null; python3 $P/hseo_cli.py vueltas >/dev/null
-for e in redactar; do bash "$ROOT/etapa.sh" web "$EA" "$e" >/dev/null; done
-FALSO_MODO=cambios bash "$ROOT/etapa.sh" web "$EA" verificar >/dev/null
-for e in revisar-lectura preparar; do bash "$ROOT/etapa.sh" web "$EA" "$e" >/dev/null; done
+for e in investigar redactar revisar-lectura verificar preparar; do bash "$ROOT/etapa.sh" web "$EA" "$e" >/dev/null; done
+printf 'Informe\n1. Cambio obligatorio: corregir la cifra\nVEREDICTO: CAMBIOS\n' > $HERMES_SEO_HOME/clientes/web/encargos/$EA/verificacion.md
 echo '{"tipo":"nuevo","titulo":"Un título de prueba suficientemente largo","meta_descripcion":"Meta","contenido":"borrador.md"}' > $HERMES_SEO_HOME/clientes/web/encargos/$EA/publicacion.json
 GA=$(bash "$ROOT/etapa.sh" web "$EA" comprobar | tail -1 | jq -r '.puerta // empty')
 si "verificación con CAMBIOS pero comprobado que están aplicados: sin aviso grave por la verificación" "[ -n '$GA' ] && $PU ver $GA | jq -e '([.revision.avisos[] | select(.codigo == \"verificacion-cambios\")] | length == 0) and any(.revision.avisos[]; .codigo == \"verificacion-aplicados\")'"
@@ -222,7 +229,7 @@ no "una pipeline con si_cambios a una etapa posterior no valida" "python3 -c \"i
 # ── portada: la puerta nace con aviso grave; al poner la imagen se revisa otra vez y se vuelve a enviar ──
 $C config web capacidades.publicacion.portada '{"estilo":"foto en blanco y negro"}' >/dev/null
 RP=$($EN lanzar web articulo --param tema='Con portada' --excepcion); EP=$(echo "$RP" | jq -r .encargo); DP=$HERMES_SEO_HOME/clientes/web/encargos/$EP
-for e in investigar redactar verificar revisar-lectura preparar; do bash "$ROOT/etapa.sh" web "$EP" "$e" >/dev/null; done
+for e in investigar redactar revisar-lectura verificar preparar; do bash "$ROOT/etapa.sh" web "$EP" "$e" >/dev/null; done
 echo '{"tipo":"nuevo","titulo":"Un título de prueba suficientemente largo","meta_descripcion":"Meta","contenido":"borrador.md"}' > $DP/publicacion.json
 GP=$(bash "$ROOT/etapa.sh" web "$EP" comprobar | tail -1 | jq -r '.puerta // empty')
 si "web con portadas: la puerta de un artículo nuevo sin imagen no se puede aprobar" "[ -n '$GP' ] && $PU ver $GP | jq -e '([.revision.avisos[]|select(.codigo==\"portada-falta\" and .grave)]|length == 1) and (.texto|test(\"Portada: falta\"))'"

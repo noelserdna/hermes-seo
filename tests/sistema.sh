@@ -37,4 +37,21 @@ B.escribir(C.carpeta("web") / "vigilancia.json", {"ts": "2020-01-01T00:00:00Z"})
 S.revisar(seco=True)
 assert any("vigilancia de web" in a for a in S.avisos())
 PY
+python3 - "$P" <<'PY' && ok "instalación a medias (empezó hace una hora y no acabó): avisa; recién empezada o terminada, no" || bad "instalación a medias"
+import importlib.util, sys, time
+from pathlib import Path
+P = Path(sys.argv[1]); sys.path.insert(0, str(P))
+def m(n):
+    s = importlib.util.spec_from_file_location(n, P / f"{n}.py"); x = importlib.util.module_from_spec(s); sys.modules[n] = x; s.loader.exec_module(x); return x
+B, S = m("hseo_base"), m("hseo_sistema")
+iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+S.revisar(seco=True); S.avisos()
+B.escribir(B.home() / "instalacion.json", {"version": "0.1.0", "empezada": iso(time.time() - 300)})
+assert not any("instalación" in a for a in S.avisos())
+B.escribir(B.home() / "instalacion.json", {"version": "0.1.0", "empezada": iso(time.time() - 3600)})
+av = S.avisos(); assert any("instalación del plugin (0.1.0)" in a and "no terminó" in a for a in av), av
+assert not any("instalación" in a for a in S.avisos())             # una vez
+B.escribir(B.home() / "instalacion.json", {"version": "0.1.0", "empezada": iso(time.time() - 3600), "instalada": iso(time.time() - 3000)})
+assert not any("instalación" in a for a in S.avisos())
+PY
 exit $fail

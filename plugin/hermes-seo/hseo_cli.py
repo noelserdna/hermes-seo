@@ -8,6 +8,9 @@ y lo ejecuta el notario.
     hseo clientes · hseo estado [cliente] · hseo encargos <cliente> [--todos] · hseo encargo <cliente> <id>
     hseo puertas [cliente] · hseo puerta <id> · hseo pipelines [--cliente C] · hseo plan <pipeline> <cliente>
     hseo modelos ver [--cliente C]
+    hseo hechos <cliente>                                (los hechos canónicos de la web: cifras, precios…)
+    hseo texto <borrador.md> [--web <cliente>] [--ficha F] [--json]   (comprobaciones sin modelo: palabras, draft,
+                                                          enlaces, hechos viejos, cifras sin fuente, frases de máquina)
     hseo datos resumen <cliente> [--dias 28] · hseo datos comparar <cliente> <cambio> · hseo datos recoger <cliente>
     hseo mcp estado|herramientas <cliente> · hseo mcp llamar <cliente> <herramienta> ['{json}']   (solo lectura)
   Trabajar (sola, y lo cuenta)
@@ -19,6 +22,8 @@ y lo ejecuta el notario.
     hseo parte <cliente> [--no-guardar]                  (el último parte enviado; --no-guardar: vista previa de hoy;
                                                           --enviar lo genera y lo envía: solo el cron)
     hseo vigilancia <cliente>                            (incidencias vivas; --ciclo detecta, arregla y avisa: solo el cron)
+    hseo quieto [--esperar <minutos>]                    (¿se puede instalar o reiniciar ahora? lista lo que hay en marcha
+                                                          en todas las webs; sale con 0 si todo está parado)
     hseo gestion pendientes <cliente> · hseo gestion hecha <cliente> <n> [url]   (autoridad: las gestiones tuyas)
     hseo tanda proponer|crear|lista <cliente> · hseo tanda lanzar|veredicto <cliente> <id>   (mejoras por grupos, medidas)
     hseo tanda lanzar <cliente> <id> --forzar "<motivo>"  (solo si la persona lo pide: salta el freno de Google y lo apunta)
@@ -38,6 +43,9 @@ y lo ejecuta el notario.
     hseo preguntas <cliente> añadir < texto · hseo preguntas <cliente> listar   (cada pregunta tiene un id que no cambia)
     hseo mcp conectar <cliente> <correo>                 (acceso a su servidor MCP: la persona aprueba un código)
     hseo config <cliente> <clave.con.puntos> <valor>
+    hseo hechos <cliente> poner <id> "<nombre>" "<valor>" --fuente <url o texto> [--patron <regex>] [--viejo <valor>]… [--salvo <ruta>]…
+    hseo hechos <cliente> quitar <id>                    (al cambiar un valor, el anterior queda como valor viejo;
+                                                          la página «hechos» de la memoria se regenera sola)
     hseo pausar <cliente|todo> · hseo reanudar <cliente|todo>
     hseo novedad recoger · hseo novedad proponer|descartar …   (estar al día: versiones y novedades filtradas)
     hseo mejora proponer <rama>                          (mejora del plugin: pruebas, límites y puerta)
@@ -299,6 +307,7 @@ def main(argv=None) -> int:
     x.add_argument("--excepcion", action="store_true")
     sub.add_parser("vueltas")
     x = sub.add_parser("vigilancia"); x.add_argument("cliente"); x.add_argument("--ciclo", action="store_true")
+    x = sub.add_parser("quieto"); x.add_argument("--esperar", metavar="MINUTOS"); x.add_argument("--json", action="store_true")
     sub.add_parser("cuaderno").add_argument("accion", choices=("apuntar", "contadores"))
     x = sub.add_parser("novedad"); x.add_argument("accion", choices=("recoger", "proponer", "descartar")); x.add_argument("args", nargs="*")
     x = sub.add_parser("mejora"); x.add_argument("accion", choices=("proponer",)); x.add_argument("rama")
@@ -320,6 +329,12 @@ def main(argv=None) -> int:
     x = sub.add_parser("wiki"); x.add_argument("accion", choices=("sembrar", "revisar", "apuntar")); x.add_argument("cliente")
     x.add_argument("pagina", nargs="?"); x.add_argument("hecho", nargs="?")
     x.add_argument("--fuente", default=""); x.add_argument("--sustituye", default=""); x.add_argument("--conflicto", default="")
+    x = sub.add_parser("hechos"); x.add_argument("cliente")
+    x.add_argument("accion", nargs="?", default="listar", choices=("listar", "poner", "quitar")); x.add_argument("args", nargs="*")
+    x.add_argument("--fuente"); x.add_argument("--patron"); x.add_argument("--viejo", action="append", default=[])
+    x.add_argument("--salvo", action="append", default=[]); x.add_argument("--json", action="store_true")
+    x = sub.add_parser("texto"); x.add_argument("fichero"); x.add_argument("--web", default="")
+    x.add_argument("--ficha", default=""); x.add_argument("--json", action="store_true")
     for n in ("preguntar", "ordenar"):
         x = sub.add_parser(n); x.add_argument("cliente"); x.add_argument("texto", nargs="+")
     x = sub.add_parser("parte"); x.add_argument("cliente"); x.add_argument("--no-guardar", action="store_true")
@@ -464,6 +479,19 @@ def main(argv=None) -> int:
                 if not (a.pagina and a.hecho):
                     raise Rechazo('uso: hseo wiki apuntar <cliente> <página> "<hecho>" --fuente <procedencia> [--sustituye …] [--conflicto …]')
                 print("🧠 " + WK.apuntar(a.cliente, a.pagina, a.hecho, a.fuente, a.sustituye, a.conflicto))
+        elif a.cmd == "quieto":   # solo mira: 0 = todo parado, 1 = hay algo en marcha (lo lista)
+            sys.exit(_cargar("hseo_quieto").main((["--esperar", a.esperar] if a.esperar else []) + (["--json"] if a.json else [])))
+        elif a.cmd == "hechos":
+            extra = (["--fuente", a.fuente] if a.fuente is not None else []) + (["--patron", a.patron] if a.patron is not None else [])
+            for v in a.viejo:
+                extra += ["--viejo", v]
+            for v in a.salvo:
+                extra += ["--salvo", v]
+            sys.exit(_cargar("hseo_hechos").main([a.accion, a.cliente] + a.args + (extra if a.accion == "poner" else [])
+                                                 + (["--json"] if a.json and a.accion == "listar" else []), quien()))
+        elif a.cmd == "texto":
+            sys.exit(_cargar("hseo_texto").main(["revisar", a.fichero] + (["--web", a.web] if a.web else [])
+                                                + (["--ficha", a.ficha] if a.ficha else []) + (["--json"] if a.json else [])))
         elif a.cmd == "vigilancia" and not a.ciclo:   # consulta: no marca avisos ni lanza arreglos
             vivas = _cargar("hseo_vigilancia").vivas(a.cliente)
             for i in vivas:

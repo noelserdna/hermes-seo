@@ -24,7 +24,8 @@ Etapa de una pipeline de hermes-seo (perfil habitual: `seo-editor`).
   escribir a nadie ni tocar la configuración: eso es de una puerta.
 
 ## Procedimiento
-1. Lee el borrador como alguien del público de la web que llega por primera vez desde un buscador o una IA.
+1. Lee el borrador como alguien del público de la web que llega por primera vez desde un buscador o una IA. Si
+   hay `ficha.json`, ese lector es el de la ficha (`lector`): lo que la ficha le da por sabido no se le explica.
 2. Marca, con la línea: términos sin explicar, saltos lógicos, pasos que se dan por sabidos, frases que suenan a
    máquina, párrafos que no aportan, apartados que no empiezan respondiendo, título o descripción que prometen otra
    cosa.
@@ -33,8 +34,15 @@ Etapa de una pipeline de hermes-seo (perfil habitual: `seo-editor`).
    Que prometan lo mismo que el texto, ni más ni menos.
 4. Comprueba la estructura SEO legible: respuesta en las dos primeras frases, un H1, apartados que responden
    preguntas reales, enlaces internos con texto descriptivo.
-5. Escribe `lectura.md`: cambios concretos línea a línea (antes → después) y en la última línea
-   `VEREDICTO: APROBADO` o `VEREDICTO: CAMBIOS`.
+5. Separa **obligatorio** de **sugerencia**. Obligatorio es solo: (a) algo que la ficha dice que la pieza explica
+   (`explica`) y no está explicado, y (b) lo que impide seguir los pasos o entender la respuesta (un paso que falta,
+   una orden que no se puede ejecutar tal cual, una promesa del título que el texto no cumple). Todo lo demás
+   (un término que la ficha solo enlaza, estilo, frases de máquina, orden, párrafos que sobran) es sugerencia: un
+   término fuera de `explica` se resuelve con un enlace, no con una explicación. Si la pieza tiene tope de palabras,
+   cada cosa que pidas añadir dice qué recortar a cambio. Sin ficha, obligatorio es solo (b).
+6. Escribe `lectura.md`. **Primera línea: `OBLIGATORIOS: N`** (el sistema lee esa línea: con N mayor que 0 el texto
+   vuelve una vez a redactar). Después dos listas, «Obligatorios» y «Sugerencias», con cambios concretos línea a
+   línea (antes → después), y en la última línea `VEREDICTO: CAMBIOS` (N mayor que 0) o `VEREDICTO: APROBADO`.
 
 ## Al terminar
 Termina tu respuesta con una sola línea que resuma el resultado (la estación la usa como resumen de la tarjeta).

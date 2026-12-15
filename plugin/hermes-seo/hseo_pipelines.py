@@ -20,8 +20,12 @@ Si el plugin cambia o quita una etapa que la web nombra, la validación lo dice 
    "parametros": {"tema": "De qué trata"},   obligatorios al lanzar
    "etapas": [{"id": "investigar", "titulo": "Investigar: {tema}", "perfil": "seo-investigador",
                "skill": "investigacion-a-fondo", "ejecutor": "hermes", "max_runtime": "60m",
-               "requiere": [], "salida": "investigacion.md"}, …],
+               "requiere": [], "salida": "investigacion.md", "ficha": true}, …],
    "puerta": {"tipo": "publicar", "al_aprobar": "publicar"}}     (opcional; se abre al acabar la última etapa)
+
+Etapas que revisan: `si_cambios` (el id de una etapa anterior a la que se vuelve si piden cambios). En las pipelines
+de pieza el orden es redactar → revisar-lectura → verificar: los dos informes viajan juntos en UNA reescritura
+(hseo_etapa.fin). `ficha: true` marca la etapa que deja la ficha de la pieza (ficha.json).
 
 al_aprobar: nada | publicar | pipeline:<id> (sigue con otra pipeline: mismos parámetros y las salidas de este
 encargo) | script:<fichero de extensiones/> [args con {encargo} y {carpeta}] (un script propio de la web).
@@ -101,6 +105,7 @@ def heredar(hija: dict, base: dict | None) -> dict:
         if k not in ids:
             err.append(f"«{k}» no es una etapa de «{base['id']}» en el plugin (¿la renombró o la quitó?)")
     etapas = [{**s, **(cambia.get(s.get("id")) or {})} for s in base.get("etapas", []) if s.get("id") not in quita]
+    movidas, avisos_h = _movidas(base), []
     for n in anade:
         n = dict(n) if isinstance(n, dict) else {}
         tras = n.pop("tras", None)
@@ -109,14 +114,47 @@ def heredar(hija: dict, base: dict | None) -> dict:
             etapas.append(n)
         elif tras in pos:
             etapas.insert(pos.index(tras) + 1, n)
+            if tras in movidas:   # no es un error, pero la etapa añadida ya no cae donde caía: que alguien lo mire
+                avisos_h.append(f"añade «{n.get('id')}» tras «{tras}», y en «{base['id']}» {movidas[tras]}: comprueba "
+                                f"que sigue en su sitio (orden del plugin: {' → '.join(map(str, ids))})")
         else:
-            err.append(f"añade: «{tras}» no es una etapa de la pipeline heredada")
+            err.append(f"añade: «{tras}» no es una etapa de «{base['id']}» (orden del plugin: {' → '.join(map(str, ids))})")
     resto = {k: v for k, v in hija.items() if k not in HERENCIA}
     out = {**{k: v for k, v in base.items() if not k.startswith("_")}, **resto, "etapas": etapas,
            "_hereda": hija["hereda"]}
     if err:
         out["_herencia"] = err
+    if avisos_h:
+        out["_avisos_herencia"] = avisos_h
     return out
+
+
+LECTURA = "lectura.md"   # el informe de la revisión de lectura (la etapa se reconoce por su salida)
+
+
+def escritura(p: dict) -> str:
+    """La etapa donde se escribe el texto, a la que se vuelve para reescribirlo: `puerta.rehacer` o, si la pipeline no
+    lo dice, el destino del primer `si_cambios`."""
+    r = (p.get("puerta") or {}).get("rehacer")
+    return r or next((s["si_cambios"] for s in p.get("etapas", []) if s.get("si_cambios")), "")
+
+
+def _lectura_y_verificar(p: dict) -> tuple:
+    """(posición de la revisión de lectura, posición de la etapa que verifica el texto) o (None, None)."""
+    etapas, esc = [s for s in p.get("etapas", []) if isinstance(s, dict)], escritura(p)
+    lec = next((i for i, s in enumerate(etapas) if s.get("salida") == LECTURA), None)
+    ver = next((i for i, s in enumerate(etapas) if s.get("si_cambios") and s.get("si_cambios") == esc), None)
+    return lec, ver
+
+
+def _movidas(base: dict) -> dict:
+    """Etapas del plugin que cambiaron de orden (12-2026: la lectura pasó a ir antes de verificar)."""
+    lec, ver = _lectura_y_verificar(base)
+    if lec is None or ver is None or lec > ver:
+        return {}
+    e = base["etapas"]
+    return {e[lec]["id"]: f"«{e[lec]['id']}» va ahora ANTES de «{e[ver]['id']}»",
+            e[ver]["id"]: f"«{e[ver]['id']}» va ahora DESPUÉS de «{e[lec]['id']}»"}
 
 
 CAMPOS_PREPARAR = ("skill", "ejecutor", "max_runtime", "perfil")
@@ -199,7 +237,11 @@ def validar(p: dict) -> list:
         if not isinstance(prep, list) or any(x not in PREPARA for x in prep):
             e.append(f"{donde}.prepara: una lista de {', '.join(PREPARA)}")
         if s.get("si_cambios") is not None and s.get("si_cambios") not in vistos:
-            e.append(f"{donde}.si_cambios: el id de una etapa ANTERIOR (a la que vuelve si la verificación pide cambios)")
+            e.append(f"{donde}.si_cambios: «{s.get('id')}» vuelve a «{s.get('si_cambios')}», que no es una etapa ANTERIOR "
+                     f"(a la que vuelve si la revisión pide cambios). Orden de esta pipeline: "
+                     + " → ".join(str(x.get("id")) for x in etapas if isinstance(x, dict)))
+        if not isinstance(s.get("ficha", False), bool):
+            e.append(f"{donde}.ficha: true si esta etapa deja la ficha de la pieza (ficha.json)")
         vistos.add(s.get("id"))
         if s.get("ejecutor", "hermes") not in EJECUTORES:
             e.append(f"{donde}.ejecutor: uno de {', '.join(EJECUTORES)}")
@@ -233,10 +275,16 @@ def avisos(p: dict) -> list:
     (las pipelines del plugin cierran con «comprobar»; una propia de la web puede no tenerlo)."""
     ids = [s.get("id") for s in p.get("etapas", [])]
     skills = [s.get("skill") for s in p.get("etapas", [])]
+    out = list(p.get("_avisos_herencia") or [])
     if "verificar" in ids and ids[-1] != "verificar" and skills[-1] != "comprobar-cambios":
-        return ["hay etapas después de verificar y no acaba con «comprobar» (skill comprobar-cambios): lo que se "
-                "cambie después de la verificación nadie comprueba que quedó bien"]
-    return []
+        out.append("hay etapas después de verificar y no acaba con «comprobar» (skill comprobar-cambios): lo que se "
+                   "cambie después de la verificación nadie comprueba que quedó bien")
+    lec, ver = _lectura_y_verificar(p)
+    if lec is not None and ver is not None and lec > ver:
+        out.append(f"«{ids[lec]}» va después de «{ids[ver]}»: lo que pida la lectura ya no entra en la reescritura "
+                   f"única (las pipelines del plugin llevan la lectura ANTES de verificar). Funciona como antes, pero "
+                   f"conviene mover «{ids[lec]}» delante de «{ids[ver]}»")
+    return out
 
 
 def plan(pid: str, slug: str) -> dict:

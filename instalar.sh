@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Instala (o actualiza) hermes-seo en este Hermes. Idempotente: nunca borra perfiles, claves, clientes ni datos.
 #
-#   bash instalar.sh [--coordinadora | --coordinadora-estricta] [--seco]
+#   bash instalar.sh [--coordinadora | --coordinadora-estricta] [--seco] [--forzar]
 #
 #   --coordinadora            el perfil principal (default) pasa a ser también la coordinadora: su carta en SOUL.md y
 #                             prohibiciones duras (approvals.deny) solo para lo irreversible: decidir o firmar puertas,
 #                             secretos y aprobadores. Conserva su terminal: «ojos y manos en todo».
 #   --coordinadora-estricta   además, el guardia (fail-closed) que la limita a la CLI hseo y a leer.
+#   --forzar                  instala aunque haya etapas, despliegues o rondas en marcha (lo que esté vivo se perderá).
+#                             Sin esto se niega (código 3) y dice qué hay: es lo mismo que mira `hseo quieto`.
 #
 # Qué deja:
-#   ~/.hermes/hermes-seo/<versión> + enlace «actual», instalacion.json, aprobadores.json (si no existe)
+#   ~/.hermes/hermes-seo/<versión> + enlace «actual», instalacion.json (qué versión, cuándo empezó y cuándo acabó),
+#   una línea por instalación en instalaciones.jsonl, aprobadores.json (si no existe)
 #   el plugin hermes-seo activado (Telegram, notario, sección de prompt) y la CLI hseo en ~/.local/bin
 #   perfiles: seo-estacion (mueve tarjetas) y los de rol (seo-investigador, seo-redactor, seo-verificador,
 #   seo-editor, seo-analista), con sus cartas y las skills del arnés
@@ -20,18 +23,30 @@ HH="$HOME/.hermes"; HSEO="${HERMES_SEO_HOME:-$HH/hermes-seo}"
 HERMES="${HERMES_BIN:-hermes}"
 COORD=false; ESTRICTA=false; SECO=false; FORZAR=false
 for a in "$@"; do case $a in --coordinadora) COORD=true ;; --coordinadora-estricta) COORD=true; ESTRICTA=true ;;
-  --seco) SECO=true ;; --forzar) FORZAR=true ;; *) sed -n '2,18p' "$0"; exit 2 ;; esac; done
+  --seco) SECO=true ;; --forzar) FORZAR=true ;; *) sed -n '2,21p' "$0"; exit 2 ;; esac; done
 
-# Con una etapa viva no se instala: se reescriben el plugin y la configuración de los perfiles, y la etapa en marcha
-# se queda sin resultado (pasó el 03-12-2026 con una redacción). Cada etapa deja su pid en <encargo>/.estado/lock/pid.
+# Con algo vivo no se instala: se reescriben el plugin y la configuración de los perfiles, y la etapa en marcha se
+# queda sin resultado (pasó el 03-12-2026 con una redacción). Lo mira `hseo quieto` (hseo_quieto.py, el de esta copia):
+# tarjetas en marcha del tablero de cada web, cerrojos vivos, despliegues, rondas y crons con modelo. Si no se puede
+# ejecutar (falta python3), queda la comprobación de siempre: el pid que cada etapa deja en <encargo>/.estado/lock/pid.
 if ! $SECO && ! $FORZAR; then
-  vivas=()
-  for p in "$HSEO"/clientes/*/encargos/*/.estado/lock/pid; do
-    [ -f "$p" ] && kill -0 "$(cat "$p" 2>/dev/null)" 2>/dev/null && vivas+=("$(basename "$(dirname "$(dirname "$(dirname "$p")")")")")
-  done
-  if [ ${#vivas[@]} -gt 0 ]; then
-    echo "Hay etapas en marcha (${vivas[*]}): espera a que terminen o usa --forzar (la etapa en marcha se perderá)." >&2
+  rc=9; listado=""
+  if command -v python3 >/dev/null; then
+    listado=$(HERMES_SEO_HOME="$HSEO" HERMES_BIN="$HERMES" python3 "$ROOT/plugin/hermes-seo/hseo_quieto.py" 2>/dev/null) && rc=0 || rc=$?
+  fi
+  if [ "$rc" = 1 ]; then
+    { echo "$listado"
+      echo "No instalo con cosas en marcha: espera a que terminen (hseo quieto --esperar 60) o usa --forzar (lo que esté en marcha se perderá)."; } >&2
     exit 3
+  elif [ "$rc" != 0 ]; then
+    vivas=()
+    for p in "$HSEO"/clientes/*/encargos/*/.estado/lock/pid; do
+      [ -f "$p" ] && kill -0 "$(cat "$p" 2>/dev/null)" 2>/dev/null && vivas+=("$(basename "$(dirname "$(dirname "$(dirname "$p")")")")")
+    done
+    if [ ${#vivas[@]} -gt 0 ]; then
+      echo "Hay etapas en marcha (${vivas[*]}): espera a que terminen o usa --forzar (la etapa en marcha se perderá)." >&2
+      exit 3
+    fi
   fi
 fi
 
@@ -60,8 +75,12 @@ for d in "$HH/hermes-agent/optional-skills/research/llm-wiki" "$HH/skills/resear
   if [ -f "$d/SKILL.md" ]; then mkdir -p "$DEST/encargado/skills"; rsync -a --delete "$d/" "$DEST/encargado/skills/llm-wiki/"; break; fi
 done
 [ -f "$DEST/encargado/skills/llm-wiki/SKILL.md" ] || echo "AVISO: no encuentro la skill llm-wiki de Hermes: los encargados no tendrán memoria en wiki"
-jq -n --arg r "$ARNES" --arg v "$VERSION" --arg c "$DEST" --arg a "$ANTERIOR" \
-  '{root: $r, version: $v, carpeta: $c, anterior: $a}' > "$HSEO/instalacion.json"
+# «empezada» ahora e «instalada» al final: entre las dos, el plugin y los perfiles están a medias. La vigilancia lo usa
+# para no relanzar etapas mientras tanto y para saber que una etapa que murió en ese rato fue un corte de
+# infraestructura (no gasta su reintento); si falta «instalada» mucho rato, el sistema avisa de que se quedó a medias.
+EMPEZADA=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+jq -n --arg r "$ARNES" --arg v "$VERSION" --arg c "$DEST" --arg a "$ANTERIOR" --arg e "$EMPEZADA" --argjson f "$FORZAR" \
+  '{root: $r, version: $v, carpeta: $c, anterior: $a, empezada: $e, forzada: $f}' > "$HSEO/instalacion.json"
 
 # ── 2. quién decide ─────────────────────────────────────────────────────────────────────────────────────────────────
 if [ ! -f "$HSEO/aprobadores.json" ]; then
@@ -245,4 +264,10 @@ v=$("$HERMES" config get kanban.dispatch_interval_seconds 2>/dev/null | tail -1 
 [ -n "$v" ] && [ "$v" -gt 15 ] 2>/dev/null && echo "AVISO: las etapas tardan hasta ${v}s en arrancar: hermes config set kanban.dispatch_interval_seconds 10"
 v=$("$HERMES" config get kanban.auto_decompose 2>/dev/null | tail -1 || true)
 [ "$v" = true ] && echo "AVISO: kanban.auto_decompose está activo: hermes config set kanban.auto_decompose false"
-echo "Listo. Reinicia el gateway (hermes gateway restart o el servicio) para cargar el plugin."
+# ── 8. qué se instaló y cuándo ──────────────────────────────────────────────────────────────────────────────────────
+INSTALADA=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+jq --arg i "$INSTALADA" '.instalada = $i' "$HSEO/instalacion.json" > "$HSEO/instalacion.json.tmp" && mv "$HSEO/instalacion.json.tmp" "$HSEO/instalacion.json"
+jq -c '{version, carpeta, anterior, empezada, instalada, forzada}' "$HSEO/instalacion.json" >> "$HSEO/instalaciones.jsonl"
+echo "Instalado hermes-seo $VERSION-$REV ($INSTALADA)."
+echo "Listo. Reinicia el gateway (hermes gateway restart o el servicio) para cargar el plugin: antes, \`hseo quieto\`"
+echo "(reiniciar también corta lo que esté en marcha; lo que se corte lo relanza la vigilancia sin gastar su reintento)."

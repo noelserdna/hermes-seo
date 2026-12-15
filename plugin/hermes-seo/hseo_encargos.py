@@ -4,6 +4,8 @@
     encargo.json   pipeline, parámetros, etapas que corren, tarjetas, estado
     brief.md       lo que se pidió (parámetros y, si lo hay, el brief de quien lo pidió)
     <salida>       lo que deja cada etapa (investigacion.md, borrador.md, verificacion.md…)
+    ficha.json     la ficha de la pieza: lector, qué se explica y qué solo se enlaza, formato y tope de palabras. La
+                   escribe la investigación; el tope (de cliente.json) y las decisiones de la persona los pone el código
     .estado/       candado y salidas de cada ejecución (runs/)
   clientes/<slug>/encargos.jsonl   una línea por encargo lanzado (las políticas cuentan las piezas nuevas aquí)
 
@@ -111,6 +113,99 @@ def guardar(slug: str, e: dict) -> None:
     B.escribir(carpeta(slug, e["id"]) / "encargo.json", e)
 
 
+# ── convergencia: un solo tope de redacciones y la ficha de la pieza ────────────────────────────────────────────────
+TOPE_REDACCIONES = 2   # automáticas por tramo: la primera y UNA reescritura; después decide una persona
+FICHA = "ficha.json"
+DECIDE_PERSONA = ("rehacer", "decision")   # acciones de rehacer_desde que son una decisión (dan una vuelta nueva)
+
+
+def reescrituras(enc: dict) -> int:
+    """Reescrituras automáticas gastadas desde la última decisión de una persona. ÚNICO contador de vueltas al texto
+    (los encargos anteriores a este contador llevaban dos: vueltas_verificacion y vueltas_bloqueo)."""
+    if enc.get("reescrituras") is not None:
+        return int(enc.get("reescrituras") or 0)
+    return int(enc.get("vueltas_verificacion") or 0) + int(enc.get("vueltas_bloqueo") or 0)
+
+
+def puede_reescribir(enc: dict) -> bool:
+    return 1 + reescrituras(enc) < TOPE_REDACCIONES
+
+
+def ficha(slug: str, eid: str) -> dict:
+    """La ficha de la pieza, o {} si el encargo no la tiene (los anteriores a la ficha: todo sigue como antes)."""
+    f = B.leer(carpeta(slug, eid) / FICHA)
+    return f if isinstance(f, dict) else {}
+
+
+def limites(slug: str, eid: str) -> dict | None:
+    """Tope de palabras de ESTA pieza: {palabras, margen} (margen = lo que no se puede pasar). Sale de la ficha, donde
+    lo puso el código desde capacidades.publicacion.limites (y donde una persona puede haberlo subido). Sin ficha o sin
+    tope en ella, None: no hay tope."""
+    fi = ficha(slug, eid)
+    return tope_y_maximo(fi.get("palabras_max"), fi.get("margen"))
+
+
+def tope_y_maximo(tope, margen) -> dict | None:
+    """{palabras: el tope, margen: el máximo que no se puede pasar} o None si no hay tope. La misma regla que
+    hseo_texto.limite: un margen mayor o igual que el tope es el máximo («1.800 con margen a 2.000»); uno menor, las
+    palabras de más que se toleran («1.800 y 200 de margen»)."""
+    try:
+        n, m = int(tope or 0), int(margen or 0)
+    except (TypeError, ValueError):
+        return None
+    return {"palabras": n, "margen": m if m >= n else n + max(0, m)} if n > 0 else None
+
+
+def palabras(texto: str) -> int:
+    """Palabras de un borrador, con la regla única de hseo_texto.contar (sin el bloque inicial, sin bloques de código
+    ni marcas). Si ese módulo no está instalado, una cuenta equivalente en lo esencial: sin el bloque inicial, sin
+    bloques de código y sin los signos sueltos de Markdown."""
+    try:
+        if (AQUI / "hseo_texto.py").exists():
+            return int(_cargar("hseo_texto").contar(texto))
+    except Exception:   # noqa: BLE001 — contar palabras nunca debe tumbar una etapa
+        pass
+    texto = re.sub(r"\A\s*---\s*\n.*?\n---\s*(\n|\Z)", "", texto, count=1, flags=re.S)
+    texto = re.sub(r"^(```|~~~).*?^\1[^\n]*$", "", texto, flags=re.S | re.M)
+    return sum(1 for p in texto.split() if re.search(r"\w", p))
+
+
+def apuntar_en_ficha(slug: str, eid: str, registro: dict, campos: dict | None = None) -> None:
+    """Una decisión de persona queda en la ficha (la leen redactar, verificar y la revisión de lectura), con los campos
+    que esa decisión cambia (p. ej. el tope)."""
+    fi = ficha(slug, eid)
+    fi.update(campos or {})
+    fi["decisiones"] = [*(fi.get("decisiones") if isinstance(fi.get("decisiones"), list) else []), registro]
+    B.escribir(carpeta(slug, eid) / FICHA, fi)
+
+
+def _ronda_nueva(enc: dict, d: Path) -> None:
+    """Decidió una persona: los contadores de vueltas se reinician (solo aquí) y lo que quedó de las vueltas
+    automáticas anteriores deja de inyectarse en las etapas."""
+    for k in [k for k in enc if k.startswith("vueltas_")] + ["no_converge"]:
+        enc.pop(k, None)
+    enc["reescrituras"] = 0
+    for f in list((d / ".estado").glob("feedback-verificacion-*.txt")) + list((d / ".estado").glob("nota-*.txt")):
+        f.unlink(missing_ok=True)
+    copia_numerada(d / "cambios-aplicados.md", mover=True)
+
+
+def copia_numerada(f: Path, mover: bool = False) -> Path | None:
+    """Guarda f como <nombre>-<n>.<ext> (el primer n libre) y devuelve esa ruta: el informe de cada ronda se conserva
+    entero y es lo que se le pasa a quien tiene que leerlo."""
+    if not f.exists():
+        return None
+    n = 1
+    while (f.parent / f"{f.stem}-{n}{f.suffix}").exists():
+        n += 1
+    destino = f.parent / f"{f.stem}-{n}{f.suffix}"
+    if mover:
+        f.rename(destino)
+    else:
+        shutil.copy2(f, destino)
+    return destino
+
+
 MAX_DECISIONES = 3   # puertas que esperan a una persona por web (las abiertas más los encargos que acabarán en una)
 
 
@@ -206,11 +301,14 @@ def lanzar(slug: str, pid: str, params: dict | None = None, brief: str = "", exc
     return plan
 
 
-def _tarjetas(slug: str, enc: dict, desde: int, sufijo: str) -> None:
-    """Crea las tarjetas de enc["etapas"][desde:], encadenadas; guarda sus ids en enc["tarjetas"]."""
+def _tarjetas(slug: str, enc: dict, desde: int, sufijo: str, saltar: tuple = ()) -> None:
+    """Crea las tarjetas de enc["etapas"][desde:], encadenadas; guarda sus ids en enc["tarjetas"]. `saltar`: etapas
+    que en esta ronda no se repiten (la revisión de lectura no se hace dos veces: su informe sigue valiendo)."""
     asegurar_tablero(slug)
     d, arnes, padre = carpeta(slug, enc["id"]), raiz_arnes(), None
     for s in enc["etapas"][desde:]:
+        if s["id"] in saltar:
+            continue
         args = ["create", s["titulo"], "--assignee", ESTACION, "--workspace", f"dir:{d}",
                 "--max-runtime", s["max_runtime"], "--max-retries", "1",
                 "--idempotency-key", f"{enc['id']}-{s['id']}{sufijo}",
@@ -227,16 +325,31 @@ def _tarjetas(slug: str, enc: dict, desde: int, sufijo: str) -> None:
 
 
 def rehacer_desde(slug: str, eid: str, etapa: str, texto: str, quien: str = "", accion: str = "rehacer",
-                  de: str = "persona") -> dict:
+                  de: str = "persona", notas: dict | None = None, saltar: list | None = None,
+                  ficha_campos: dict | None = None, apunte: str = "") -> dict:
     """«Cambios» en una puerta (o un reintento, o la vuelta de la verificación): la etapa indicada y las siguientes se
     vuelven a hacer; con `texto`, lo que se pidió. `de` = persona | verificacion (ficheros de feedback distintos, para
-    que la vuelta automática no pise lo que pidió una persona)."""
+    que la vuelta automática no pise lo que pidió una persona). `notas` = {etapa: texto} para otras etapas de la ronda
+    (p. ej. a la verificación, dónde está su informe anterior); `saltar` = etapas que no se repiten.
+
+    Si decide una persona (accion «rehacer»: cambios en una puerta; «decision»: una salida de la puerta no-converge),
+    la decisión se apunta en la ficha (`apunte`, o el texto; con `ficha_campos`, lo que la decisión cambia en ella) y
+    da derecho a UNA vuelta automática nueva: los contadores se reinician aquí y
+    solo aquí. Un reintento o una vuelta automática no los tocan."""
     enc = leer(slug, eid)
     ids = [s["id"] for s in enc["etapas"]]
     if etapa not in ids:
         raise Rechazo(f"La etapa {etapa} no es de este encargo")
     d = carpeta(slug, eid)
     (d / ".estado").mkdir(parents=True, exist_ok=True)
+    if accion in DECIDE_PERSONA:
+        _ronda_nueva(enc, d)
+        if accion == "decision" or (d / FICHA).exists():
+            apuntar_en_ficha(slug, eid, {"ts": B.ahora(), "accion": accion, "quien": quien,
+                                         "texto": (apunte or texto).strip()}, ficha_campos)
+    for e, nota in (notas or {}).items():
+        if e in ids and str(nota).strip():
+            (d / ".estado" / f"nota-{e}.txt").write_text(str(nota).strip() + "\n")
     if texto.strip():
         nombre = f"feedback-{etapa}.txt" if de == "persona" else f"feedback-{de}-{etapa}.txt"
         (d / ".estado" / nombre).write_text(texto.strip() + "\n")
@@ -250,11 +363,27 @@ def rehacer_desde(slug: str, eid: str, etapa: str, texto: str, quien: str = "", 
                 kanban(slug, "archive", viejo)
             except Rechazo:
                 pass   # ya hecha o ya archivada
-    _tarjetas(slug, enc, ids.index(etapa), f"-r{enc['rondas']}")
+    saltar = [s for s in (saltar or []) if s in ids and s != etapa]
+    _tarjetas(slug, enc, ids.index(etapa), f"-r{enc['rondas']}", tuple(saltar))
     guardar(slug, enc)
     B.anotar(d / ".estado" / "historial.jsonl", {"ts": B.ahora(), "accion": accion, "desde": etapa,
-                                                "texto": texto, "quien": quien, "ronda": enc["rondas"]})
+                                                "texto": texto, "quien": quien, "ronda": enc["rondas"],
+                                                **({"saltadas": saltar} if saltar else {})})
     return enc
+
+
+def archivar_desde(slug: str, eid: str, etapa: str) -> None:
+    """Archiva las tarjetas de `etapa` y las siguientes (un encargo que se descarta a media pipeline no debe dejar
+    tarjetas esperando)."""
+    enc = leer(slug, eid)
+    ids = [s["id"] for s in enc["etapas"]]
+    for s in enc["etapas"][ids.index(etapa) if etapa in ids else 0:]:
+        viejo = (enc.get("tarjetas") or {}).get(s["id"])
+        if viejo:
+            try:
+                kanban(slug, "archive", viejo)
+            except Rechazo:
+                pass
 
 
 def vueltas_pendientes() -> list:
@@ -268,7 +397,8 @@ def vueltas_pendientes() -> list:
                 continue
             try:
                 enc = rehacer_desde(slug, e["id"], v["desde"], v.get("texto", ""), quien="verificación",
-                                    accion="vuelta-verificacion", de="verificacion")
+                                    accion="vuelta-verificacion", de="verificacion", notas=v.get("notas"),
+                                    saltar=v.get("saltar"))
                 enc.pop("vuelta_pendiente", None)
                 guardar(slug, enc)
                 hechas.append((slug, e["id"], v["desde"]))

@@ -48,7 +48,16 @@ Rechazo = B.Rechazo
 TOPE_DIA = 10            # textos libres (sin código) que se atienden por web y día
 DESHACER_CORREO_S = 1800
 VERBOS = {"PUBLICAR": "aprobar", "APROBAR": "aprobar", "CAMBIOS": "cambios", "DESCARTAR": "descartar", "DESHACER": "deshacer",
-          "PROPUESTA": "propuesta", "CONFIRMAR": "confirmar"}
+          "PROPUESTA": "propuesta", "CONFIRMAR": "confirmar", "ELEGIR": "elegir"}
+DESCARTES = ("rechazo", "descarto", "ignoro")
+
+
+def _palabra(verbo: str, tipo: str) -> str:
+    """Palabra con la que se rotula una opción en el correo. Decide el código, no la palabra: es para que la persona
+    sepa qué elige. Una salida que no es aprobar, cambiar ni descartar (las de «no-converge») va como ELEGIR."""
+    if verbo == "acepto":
+        return "PUBLICAR" if tipo in ("publicar", "cambio-tecnico") else "APROBAR"
+    return {"cambios": "CAMBIOS", "algunas": "APROBAR"}.get(verbo, "DESCARTAR" if verbo in DESCARTES else "ELEGIR")
 # el código puede acabar en «-» o «_»: no vale \b (cortaría el código); se exige que no siga otro carácter de código
 CODIGO = re.compile(r"\b(" + "|".join(VERBOS) + r")\s+([A-Za-z0-9_-]{12,40})(?![A-Za-z0-9_-])\s*:?\s*(.*)", re.S)
 
@@ -304,14 +313,12 @@ def enviar_puerta(p: dict) -> dict:
     cod["deshacer"] = secrets.token_urlsafe(12)
     botones = []
     for o in PU.opciones_vigentes(p):
-        v = {"acepto": "PUBLICAR" if p["tipo"] in ("publicar", "cambio-tecnico") else "APROBAR", "cambios": "CAMBIOS",
-             "algunas": "APROBAR"}.get(o["verbo"], "DESCARTAR")
+        v = _palabra(o["verbo"], p["tipo"])
         extra = ": (escribe aquí qué cambiar)" if o["verbo"] == "cambios" else (": (números, p. ej. 1,3)" if o["verbo"] == "algunas" else "")
         botones.append(_boton(v, cod[o["verbo"]], o["etiqueta"], extra))
     aviso = "\n\n⛔ Tiene un aviso grave: solo se puede pedir cambios o descartar." if PU.graves(p) else ""
     texto = (f"{p['titulo']}\n\n{p['texto']}{aviso}\n\nPara decidir, responde con UNA de estas líneas (o usa los botones):\n"
-             + "\n".join(f"  {('PUBLICAR' if v == 'acepto' and p['tipo'] in ('publicar', 'cambio-tecnico') else {'acepto': 'APROBAR', 'cambios': 'CAMBIOS', 'algunas': 'APROBAR'}.get(v, 'DESCARTAR'))} {c}"
-                         for v, c in cod.items() if v != "deshacer"))
+             + "\n".join(f"  {_palabra(o['verbo'], p['tipo'])} {cod[o['verbo']]}   ← {o['etiqueta']}" for o in PU.opciones_vigentes(p)))
     # El correo sale de una dirección que solo envía, con Reply-To al buzón (correo/worker.js). Casi todos los programas
     # lo respetan; alguno responde al remitente y el correo rebota (pasó el 03-12-2026 con un conector de Gmail).
     buzon = conf().get("HSEO_CORREO_BUZON", "")
@@ -332,7 +339,7 @@ def enviar_puerta(p: dict) -> dict:
 CITA = re.compile(r"^\s*(-{2,}\s*(Original Message|Mensaje original|Forwarded message|Mensaje reenviado)\s*-{2,}|_{8,}\s*$"
                   r"|(De|From|Enviado el|Sent):\s.{3,}$)", re.I)
 # lo que el botón deja escrito para que la persona lo sustituya: si llega tal cual, no ha escrito nada
-EJEMPLOS = re.compile(r"\((escribe aquí qué cambiar|números, p\. ej\. 1,3)\)")
+EJEMPLOS = re.compile(r"\((escribe aquí qué cambiar|números, p\. ej\. 1,3)\)|←[^\n]*")   # y el rótulo de la línea copiada
 
 
 # ── entrada ─────────────────────────────────────────────────────────────────────────────────────────────────────────

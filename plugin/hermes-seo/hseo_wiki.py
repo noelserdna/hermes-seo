@@ -7,6 +7,7 @@ le toca. Las páginas fijas viven en wiki/concepts/:
   decisiones.md            cada puerta decidida: qué, quién, resultado             ← al firmar una puerta
   correcciones.md          lo que la persona pidió cambiar o por qué descartó      ← al firmar una puerta con texto
   cambios-y-veredictos.md  lo publicado, su hipótesis y, a su tiempo, el veredicto ← al publicar y al dar veredicto
+  hechos.md                los datos que no pueden bailar (cifras, precios…)       ← al cambiar hechos.json (hseo hechos)
 
 Las páginas derivadas (decisiones, correcciones, cambios) se REGENERAN desde los registros (puertas.jsonl,
 cambios.jsonl, tandas/): son idempotentes. Nada aquí frena al notario ni a una etapa: cualquier fallo se ignora.
@@ -58,6 +59,7 @@ PAGINAS = {   # nombre → (título, etiquetas)
     "correcciones": ("Correcciones pedidas por la persona", ["decision", "leccion"]),
     "cambios-y-veredictos": ("Cambios publicados y veredictos", ["hipotesis", "resultado"]),
     "actualizaciones-google": ("Actualizaciones de Google", ["google", "algoritmo", "medicion"]),
+    "hechos": ("Hechos canónicos", ["hechos", "cifras"]),
 }
 LEE = {   # qué páginas recibe cada etapa (por id de etapa); el resto, «negocio»
     "investigar": ["negocio", "mapa-tematico", "correcciones"], "redactar": ["negocio", "mapa-tematico", "correcciones"],
@@ -69,6 +71,8 @@ LEE = {   # qué páginas recibe cada etapa (por id de etapa); el resto, «negoc
     "visibilidad": ["negocio", "cambios-y-veredictos"],
 }
 MAX_LEER = 6000
+MAX_HECHOS = 2000   # los hechos canónicos van aparte de MAX_LEER y enteros: se cortan por hechos completos, nunca por la cola
+MARCA = "_Página que escribe hermes-seo sola"
 
 
 def _wiki(slug: str) -> Path:
@@ -105,7 +109,7 @@ def escribir(slug: str, nombre: str, cuerpo: str, fuentes: list | None = None, n
             creado = m.group(1) if m else creado
         nuevo = (f"---\ntitle: {titulo}\ncreated: {creado}\nupdated: {_hoy()}\ntype: concept\ntags: [{', '.join(tags)}]\n"
                  f"sources: [{', '.join(fuentes or ['hermes-seo'])}]\nconfidence: high\n---\n\n# {titulo}\n\n"
-                 f"_Página que escribe hermes-seo sola; no la edites a mano (se regenera)._\n\n{cuerpo.strip()}\n")
+                 f"{MARCA}; no la edites a mano (se regenera)._\n\n{cuerpo.strip()}\n")
         if f.exists() and f.read_text(errors="replace").split("\n---\n", 1)[-1] == nuevo.split("\n---\n", 1)[-1]:
             return True   # sin cambios
         f.write_text(nuevo)
@@ -182,6 +186,44 @@ def regenerar_negocio(slug: str) -> None:
     escribir(slug, "negocio", "\n".join(l), ["cliente.json"], "configuración de la web")
 
 
+def regenerar_hechos(slug: str) -> bool:
+    """La página «hechos» sale de clientes/<web>/hechos.json (hseo_hechos), nunca al revés. Sin hechos y sin página, no
+    crea nada. Una página «hechos» escrita a mano antes de existir el fichero no se pisa: devuelve False."""
+    try:
+        H = _cargar("hseo_hechos")
+        hechos = H.leer(slug)
+        f = _wiki(slug) / "concepts" / "hechos.md"
+        if f.exists() and MARCA not in f.read_text(errors="replace"):
+            return False
+        if not hechos and not f.exists():
+            return True
+        return escribir(slug, "hechos", H.texto_wiki(hechos), ["hechos.json"], "hechos canónicos")
+    except Exception:   # noqa: BLE001 — la memoria nunca frena el sistema
+        return False
+
+
+def hechos_para_etapa(slug: str) -> str:
+    """Los hechos canónicos en corto (nombre, id, valor y fuente), leídos del JSON. Enteros hasta MAX_HECHOS; si no
+    caben todos, se dice cuántos faltan y dónde están."""
+    try:
+        H = _cargar("hseo_hechos")
+        lineas = H.lineas_compactas(H.leer(slug))
+    except Exception:   # noqa: BLE001
+        return ""
+    if not lineas:
+        return ""
+    cab = "### Hechos canónicos (usa estos valores tal cual; si otro texto dice otra cosa, manda esto)\n"
+    caben, largo = [], len(cab)
+    for l in lineas:
+        if largo + len(l) + 1 > MAX_HECHOS:
+            break
+        caben.append(l)
+        largo += len(l) + 1
+    if len(caben) < len(lineas):
+        caben.append(f"- … y {len(lineas) - len(caben)} más en {_cargar('hseo_hechos').ruta(slug)}")
+    return cab + "\n".join(caben)
+
+
 def de_salida(slug: str, eid: str, memoria: dict) -> None:
     """Fin de una pipeline que declara «memoria»: {pagina, de, seccion?}: copia esa sección de su salida (enlazada)."""
     try:
@@ -198,18 +240,24 @@ def de_salida(slug: str, eid: str, memoria: dict) -> None:
 
 
 def para_etapa(slug: str, etapa: str, lee: list | None = None) -> str:
-    """Extractos de las páginas que le tocan a una etapa (≤ MAX_LEER). Las páginas-registro, por la cola."""
+    """Extractos de las páginas que le tocan a una etapa (≤ MAX_LEER). Las páginas-registro, por la cola. Quien recibe
+    «negocio» (o pide «hechos») recibe además los hechos canónicos, aparte de ese tope y sin cortar por la cola."""
     w = _wiki(slug) / "concepts"
+    nombres = list(lee or LEE.get(etapa) or ["negocio"])
+    con_hechos = "negocio" in nombres or "hechos" in nombres
+    nombres = [n for n in nombres if n != "hechos"]
     partes = []
-    for nombre in (lee or LEE.get(etapa) or ["negocio"]):
+    for nombre in nombres:
         f = w / f"{nombre}.md"
         if not f.exists():
             continue
         s = f.read_text(errors="replace").split("\n---\n", 1)[-1].strip()
         s = re.sub(r"^_Página que escribe.*?_\n+", "", re.sub(r"^# .*\n+", "", s), flags=re.S)
-        tope = MAX_LEER // max(1, len(lee or LEE.get(etapa) or ["negocio"]))
+        tope = MAX_LEER // max(1, len(nombres))
         partes.append(f"### {PAGINAS.get(nombre, (nombre,))[0]}\n" + (s if len(s) <= tope else "…\n" + s[-tope:]))
-    return "\n\n".join(partes)[:MAX_LEER]
+    texto = "\n\n".join(partes)[:MAX_LEER]
+    hechos = hechos_para_etapa(slug) if con_hechos else ""
+    return "\n\n".join(x for x in (texto, hechos) if x)
 
 
 def ultimas(slug: str, n: int = 4) -> list:
@@ -240,6 +288,8 @@ def sembrar(slug: str) -> list:
         hecho.append("mapa-tematico")
     regenerar_decisiones(slug); hecho.append("decisiones/correcciones")
     regenerar_cambios(slug); hecho.append("cambios-y-veredictos")
+    if regenerar_hechos(slug) and (_wiki(slug) / "concepts" / "hechos.md").exists():
+        hecho.append("hechos")
     return hecho
 
 

@@ -4,7 +4,8 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export HOME="$T/casa" HERMES_BIN="$ROOT/tests/dobles/hermes" FALSO_LLAMADAS="$T/llamadas" FALSO_TABLEROS="$T/tableros"
-unset HERMES_SEO_HOME
+export HSEO_PS="$T/ps"   # hseo quieto (lo usa el instalador) no mira los procesos reales de la máquina
+unset HERMES_SEO_HOME HERMES_HOME
 mkdir -p "$HOME/.hermes/hermes-agent/optional-skills/research/llm-wiki"
 echo "# llm-wiki" > "$HOME/.hermes/hermes-agent/optional-skills/research/llm-wiki/SKILL.md"
 printf 'TELEGRAM_BOT_TOKEN=secreto\nTELEGRAM_ALLOWED_USERS=12345\nCLAUDE_CODE_OAUTH_TOKEN=tok\n' > "$HOME/.hermes/.env"
@@ -16,6 +17,7 @@ H="$HOME/.hermes"; S="$H/hermes-seo"
 si "instalar sin la coordinadora" "bash $ROOT/instalar.sh"
 si "copia versionada y enlace actual" "[ -L $S/actual ] && [ -f $S/actual/pipelines/articulo.json ] && [ ! -d $S/actual/tests ]"
 si "la carpeta lleva versión y commit, e instalacion.json la apunta" "jq -e '.carpeta | test(\"/[0-9]+\\\\.[0-9]+\\\\.[0-9]+-\")' $S/instalacion.json"
+si "deja apuntado qué versión se instaló y cuándo (empezada e instalada), y una línea en instalaciones.jsonl" "jq -e '(.version | test(\"^[0-9]\")) and (.empezada | test(\"^20[0-9-]+T\")) and (.instalada >= .empezada) and .forzada == false' $S/instalacion.json && [ \$(wc -l < $S/instalaciones.jsonl) = 1 ] && jq -e '.instalada and .carpeta' $S/instalaciones.jsonl"
 si "llm-wiki copiada para los encargados" "[ -f $S/actual/encargado/skills/llm-wiki/SKILL.md ]"
 si "aprobadores con el id de Telegram" "jq -e '.yo.canales.telegram == \"12345\"' $S/aprobadores.json"
 si "plugin copiado y activado" "[ -f $H/plugins/hermes-seo/__init__.py ] && grep -q 'plugins enable hermes-seo' $FALSO_LLAMADAS"
@@ -35,6 +37,19 @@ si "con --forzar instala aunque haya una etapa viva" "bash $ROOT/instalar.sh --f
 echo 999999 > $H/hermes-seo/clientes/web/encargos/e1/.estado/lock/pid
 si "un pid muerto en el cerrojo no frena la instalación" "bash $ROOT/instalar.sh"
 rm -rf $H/hermes-seo/clientes/web
+# además del cerrojo: lo mismo que mira `hseo quieto` (aquí, una tarjeta en marcha en el tablero de una web)
+$HOME/.local/bin/hseo alta web2 web2.com >/dev/null 2>&1
+$HOME/.local/bin/hseo lanzar web2 radar >/dev/null 2>&1
+TID=$(jq -r '.tarjetas | to_entries[0].value' $S/clientes/web2/encargos/*/encargo.json)
+echo "[{\"id\":\"$TID\",\"status\":\"running\"}]" > "$T/kanban-lista"
+N=$(wc -l < $S/instalaciones.jsonl)
+bash $ROOT/instalar.sh > "$T/negada" 2>&1; RC=$?
+[ $RC = 3 ] && grep -q "web2 · etapa «radar»" "$T/negada" && grep -q -- "--forzar" "$T/negada" && [ "$(wc -l < $S/instalaciones.jsonl)" = "$N" ] \
+  && ok "con una tarjeta en marcha no instala (código 3), dice cuál y no toca nada" || bad "instaló con una tarjeta en marcha"
+si "y con --forzar instala igual, y queda apuntado que fue forzada" "bash $ROOT/instalar.sh --forzar && jq -e '.forzada == true and .instalada' $S/instalacion.json"
+rm -f "$T/kanban-lista"
+si "sin nada en marcha vuelve a instalar sin --forzar" "bash $ROOT/instalar.sh && jq -e '.forzada == false' $S/instalacion.json"
+rm -rf $S/clientes/web2 $H/profiles/seo-p-web2; jq 'del(.web2)' $S/encargados.json > "$T/enc.json" && mv "$T/enc.json" $S/encargados.json
 si "la carta no se duplica al reinstalar" "bash $ROOT/instalar.sh --coordinadora && [ \$(grep -c 'hermes-seo:inicio' $H/SOUL.md) = 1 ]"
 
 # ── encargado ──

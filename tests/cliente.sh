@@ -42,6 +42,8 @@ s = importlib.util.spec_from_file_location('g', '$ROOT/encargado/guardia.py'); g
 g.CLIENTES = '$HERMES_SEO_HOME/clientes'
 assert g.con_coste('visibilidad-ia', 'conrepo') is False and g.con_coste('visibilidad-ia', 'otra') is True
 \""
+no "limites: sin tope de palabras no vale" "$C config conrepo capacidades.publicacion.limites '{\"margen\": 2000}'"
+si "limites: tope de palabras de cada pieza (sin la clave no hay tope)" "$C config conrepo capacidades.publicacion.limites '{\"palabras\": 1800, \"margen\": 2000}' && $C validar conrepo"
 si "listar enseña todos" "[ \$($C listar --json | python3 -c 'import json,sys;print(len(json.load(sys.stdin)))') = 6 ]"
 si "validar un cliente sano" "$C validar conrepo"
 

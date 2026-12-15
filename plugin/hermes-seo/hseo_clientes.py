@@ -89,6 +89,10 @@ def _zona_valida(z: str) -> bool:
         return False
 
 
+def _entero(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
 def validar(cfg: dict) -> list:
     """Lista de errores (en castellano, para la persona); vacía si la configuración es coherente."""
     e = []
@@ -169,6 +173,12 @@ def validar(cfg: dict) -> list:
     if guias is not None and not (isinstance(guias, list) and len(guias) <= 20
                                   and all(isinstance(x, str) and x.strip() for x in guias)):
         e.append("capacidades.publicacion.guias: lista de ficheros o URL que se leen antes de escribir (voz, estilo…)")
+    lim = pub.get("limites")
+    if lim is not None and not (isinstance(lim, dict) and _entero(lim.get("palabras")) and lim["palabras"] >= 100
+                                and (lim.get("margen") is None or (_entero(lim["margen"]) and lim["margen"] >= 0))):
+        e.append("capacidades.publicacion.limites: {palabras: 1800, margen: 2000} (tope de palabras de cada pieza y, "
+                 "opcional, el máximo que no puede pasar; un margen menor que el tope, p. ej. 200, son las palabras de "
+                 "más que se toleran). Sin la clave no hay tope")
     reg = pub.get("regenerables")
     if reg is not None and not (isinstance(reg, list) and all(isinstance(x, str) and re.fullmatch(r"[\w@-][\w.@-]*", x)
                                                                for x in reg)):

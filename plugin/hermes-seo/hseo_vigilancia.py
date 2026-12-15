@@ -9,10 +9,17 @@ Lo lanza un cron --no-agent cada 5 min en el perfil del encargado; su salida es 
 Cada incidencia vive en clientes/<web>/incidencias/<firma>.json (firma = clase + recurso):
   viva → (intentando → ) avisada → resuelta.   Lo resuelto sale como una línea en el parte, no como mensaje.
 Lo que es del servidor (disco, copia, servicios) no es de una web: lo vigila el sistema (latido/sistema.sh).
+
+Etapas: una etapa se da por colgada cuando lleva más que su max_runtime × 1,5 sin terminar ni escribir nada (no a un
+umbral fijo), y por cortada cuando su tarjeta quedó bloqueada o su cerrojo huérfano. Si el corte coincide con un
+reinicio del gateway o con una instalación del plugin es un corte de infraestructura: se relanza sola (arreglo
+«reintentar-corte», como mucho 2 veces por etapa), queda apuntado en clientes/<web>/cortes.jsonl y NO gasta el
+reintento «una vez por etapa», que es para los fallos del trabajo. Las piezas comunes están en hseo_quieto.py.
 """
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import json
 import re
 import subprocess
@@ -39,6 +46,7 @@ C = _cargar("hseo_clientes")
 E = _cargar("hseo_encargos")
 PU = _cargar("hseo_puertas")
 ES = _cargar("hseo_estado")
+Q = _cargar("hseo_quieto")
 ESPERA_ARREGLO = 15 * 60   # tras el intento, cuánto se espera antes de avisar si sigue
 
 
@@ -83,10 +91,63 @@ def _tablero(slug: str) -> dict:
     return {t.get("id"): t.get("status") for t in lista if isinstance(t, dict)} if isinstance(lista, list) else {}
 
 
+def _causa(corte: dict | None) -> str:
+    return f"{corte['causa']} ({Q.hora(corte['ts'])})" if corte else ""
+
+
+def _incidencia_corte(slug: str, e: dict, etapa: str, texto: str, corte: dict | None, clase: str = "parada") -> dict:
+    """La incidencia de una etapa que hay que volver a lanzar. Con un corte de infraestructura (y sin haber agotado
+    los relanzamientos por corte) el arreglo es «reintentar-corte», que no gasta el reintento de la etapa."""
+    infra = bool(corte) and Q.cortes_previos(slug, e["id"], etapa) < Q.MAX_CORTES
+    datos = {"encargo": e["id"], "etapa": etapa}
+    if infra:
+        datos.update(causa=corte["causa"], causa_ts=corte["ts"])
+        texto += f" por un corte de infraestructura: {_causa(corte)}"
+    return {"clase": clase, "recurso": e["id"], "arreglo": "reintentar-corte" if infra else "reintentar",
+            "datos": datos, "texto": texto}
+
+
+def _en_curso(slug: str, e: dict, etapas: list, tablero: dict, ahora: float, lista: list) -> dict | None:
+    """Lo que le pasa a un encargo «en curso» cuya etapa no avanza (None si va bien o aún es pronto para saberlo)."""
+    a = Q.actividad(slug, e, etapas, ahora, lista)
+    if not a:
+        return None
+    nombre, etapa, tarjetas = e.get("nombre"), a["etapa"], e.get("tarjetas") or {}
+    callada = ahora - a["ultima"]
+    # la etapa anterior terminó y lo apuntó, pero su tarjeta quedó bloqueada (el trabajador perdió la conexión al
+    # reiniciar o instalar: 03-12-2026): la siguiente no arranca nunca. No es un fallo del trabajo.
+    ids = [s["id"] for s in e.get("etapas") or []]
+    previa = ids[ids.index(etapa) - 1] if ids.index(etapa) > 0 else ""
+    if previa in a["hechas"] and tablero.get(tarjetas.get(previa)) == "blocked" and not a["vivo"] and callada > 120:
+        corte = Q.corte_infra(a["desde"] - Q.MARGEN_CORTE, a["desde"], ahora) or {"causa": f"la tarjeta de «{previa}» quedó bloqueada aunque la etapa terminó", "ts": a["desde"]}
+        return _incidencia_corte(slug, e, etapa, f"«{nombre}» no pasó de {previa} a {etapa}", corte)
+    estado = tablero.get(tarjetas.get(etapa))
+    if a["vivo"]:
+        if callada > a["max_s"] * Q.MARGEN:      # sigue vivo pero fuera de tiempo: no se relanza encima, se avisa
+            return {"clase": "sin-avanzar", "recurso": e["id"], "arreglo": None,
+                    "texto": f"«{nombre}» lleva {Q.minutos(callada)} en {etapa} sin terminar ni escribir nada "
+                             f"(su máximo son {Q.minutos(a['max_s'])}) y el proceso sigue vivo"}
+        return None
+    corte = Q.corte_infra(a["desde"], a["ultima"], ahora)
+    # tarjeta bloqueada sin que nadie apuntara un fallo (12-12-2026: «la última línea no trae outcome») o cerrojo de un
+    # proceso que ya no existe: la etapa murió. Se espera un rato por si el tablero la reintenta él.
+    if callada > Q.GRACIA and (estado == "blocked" or (a["cerrojo"] == "muerto" and estado != "running")):
+        return _incidencia_corte(slug, e, etapa, f"«{nombre}» se cortó en {etapa}: la tarea se interrumpió sin terminar", corte)
+    espera = Q.esperando_cuota(slug, ahora)
+    if espera > ahora or callada - max(0.0, espera - a["ultima"]) <= a["max_s"] * Q.MARGEN:
+        return None                               # en pausa, esperando la cuota, o aún dentro de su tiempo
+    if estado not in (None, "running", "blocked", "done", "archived"):   # espera turno en el tablero: relanzar no arregla nada
+        return {"clase": "sin-avanzar", "recurso": e["id"], "arreglo": None,
+                "texto": f"«{nombre}» lleva {Q.minutos(callada)} esperando a que arranque {etapa} (su tarjeta está «{estado}» en el tablero)"}
+    return _incidencia_corte(slug, e, etapa, f"«{nombre}» no avanza: lleva {Q.minutos(callada)} en {etapa} sin terminar ni escribir "
+                             f"nada (su máximo son {Q.minutos(a['max_s'])})", corte, clase="sin-avanzar")
+
+
 def _cortada(slug: str, enc: dict, tablero: dict) -> str:
     """La etapa de un encargo en curso cuya tarjeta se rindió sin dejar resultado: el proceso murió antes de que
     etapa.sh apuntara nada (un reinicio del gateway, una caída). El encargo sigue «en curso» y nadie lo retoma; sin
-    esto solo salía como «no avanza desde hace 12 h», sin arreglo. Un bloqueo puesto a propósito no trae «gave_up»."""
+    esto solo salía como «no avanza desde hace 12 h», sin arreglo. Con «gave_up» no hay que esperar: el tablero ya la
+    reintentó y se rindió. (Una tarjeta bloqueada sin «gave_up» la mira _en_curso, con un rato de gracia.)"""
     for etapa, tid in (enc.get("tarjetas") or {}).items():
         if tablero.get(tid) != "blocked":
             continue
@@ -103,26 +164,39 @@ def detectar(slug: str, ahora: float | None = None) -> list:
     d = C.carpeta(slug)
     out = []
     etapas = ES._jsonl(d / "etapas.jsonl")
-    tablero = None
+    tablero = lista = None
+    # con una instalación a medias no se relanza nada: la volvería a cortar. Se mira en el ciclo siguiente.
+    instalando = bool(Q.instalando(ahora))
     for e in E.listar(slug, abiertos=True):
         if e.get("estado") == "parado":
             fallo = next((r for r in reversed(etapas) if r.get("encargo") == e["id"] and r.get("resultado") not in ("done", "cambios")), {})
-            out.append({"clase": "parada", "recurso": e["id"], "arreglo": "reintentar",
-                        "datos": {"encargo": e["id"], "etapa": fallo.get("etapa")},
-                        "texto": f"«{e.get('nombre')}» está parado en {fallo.get('etapa', '?')}: {str(fallo.get('motivo', ''))[:120]}"})
-        elif e.get("estado") == "en-curso":
+            x = {"clase": "parada", "recurso": e["id"], "arreglo": "reintentar",
+                 "datos": {"encargo": e["id"], "etapa": fallo.get("etapa")},
+                 "texto": f"«{e.get('nombre')}» está parado en {fallo.get('etapa', '?')}: {str(fallo.get('motivo', ''))[:120]}"}
+            # el fallo cayó justo en un reinicio del gateway o una instalación, con la etapa ya empezada: no es culpa
+            # del trabajo y no debe gastar su único reintento
+            fin = ES._ts(fallo.get("ts"))
+            corte = Q.corte_infra(fin - float(fallo.get("minutos") or 0) * 60, fin, ahora) if fallo.get("etapa") and fin else None
+            if corte:
+                if instalando:
+                    continue
+                x = _incidencia_corte(slug, e, fallo["etapa"], f"«{e.get('nombre')}» se cortó en {fallo['etapa']}", corte)
+            out.append(x)
+        elif e.get("estado") == "en-curso" and not instalando:
             if tablero is None:
-                tablero = _tablero(slug)
+                tablero, lista = _tablero(slug), Q.procesos()
             cortada = _cortada(slug, e, tablero)
             if cortada:
-                out.append({"clase": "parada", "recurso": e["id"], "arreglo": "reintentar",
-                            "datos": {"encargo": e["id"], "etapa": cortada},
-                            "texto": f"«{e.get('nombre')}» se cortó en {cortada}: la tarea se interrumpió sin terminar"})
+                a = Q.actividad(slug, e, etapas, ahora, lista) or {}
+                corte = Q.corte_infra(a["desde"], a["ultima"], ahora) if a.get("etapa") == cortada else None
+                out.append(_incidencia_corte(slug, e, cortada, f"«{e.get('nombre')}» se cortó en {cortada}: la tarea se interrumpió sin terminar", corte))
                 continue
-            ultimo = max([ES._ts(r["ts"]) for r in etapas if r.get("encargo") == e["id"]] + [ES._ts(e.get("creado"))])
-            if ahora - ultimo > 12 * 3600:
-                out.append({"clase": "sin-avanzar", "recurso": e["id"], "arreglo": None,
-                            "texto": f"«{e.get('nombre')}» no avanza desde hace {ES._edad(ahora - ultimo)}"})
+            try:
+                x = _en_curso(slug, e, etapas, tablero, ahora, lista)
+            except Exception:   # noqa: BLE001 — un encargo con datos raros no para la vigilancia de los demás
+                x = None
+            if x:
+                out.append(x)
     for p in PU.puertas(("decidida", "error")):
         if p.get("cliente") != slug:
             continue
@@ -171,7 +245,8 @@ def vivas(slug: str) -> list:
     return sorted([i for i in inc if i.get("estado") in ("viva", "intentando", "avisada")], key=lambda i: str(i.get("creada")))
 
 
-DESCRIBE = {"reintentar": "reintenté la etapa", "firmar": "volví a intentar ejecutarla",
+DESCRIBE = {"reintentar": "reintenté la etapa", "reintentar-corte": "relancé la etapa (sin gastar su reintento)",
+            "firmar": "volví a intentar ejecutarla",
             "recoger": "volví a recoger los datos (y a renovar el acceso)"}
 
 
@@ -205,8 +280,11 @@ def ciclo(slug: str, ahora: float | None = None, lanzar=None) -> list:
             inc.update(aviso_ts=ahora, avisos=int(inc.get("avisos") or 1) + 1)
             avisos.append(_aviso(inc, recordatorio=True))
         B.escribir(f, inc)
+    instalando = bool(Q.instalando(ahora))
     for f in dd.glob("*.json"):
         inc = B.leer(f) or {}
+        if instalando and inc.get("clase") in ("parada", "sin-avanzar"):
+            continue      # con una instalación a medias no se miran las etapas: que no se vean no es que se arreglaran
         if inc.get("estado") in ("viva", "intentando", "avisada") and f.stem not in detectadas:
             inc.update(estado="resuelta", resuelta=B.ahora(), sola=inc.get("estado") != "avisada")
             B.escribir(f, inc)
@@ -232,6 +310,32 @@ def _lanzar_arreglo(slug: str, firma: str) -> None:
                      stdout=open(log, "w"), stderr=subprocess.STDOUT)
 
 
+def relanzar_corte(slug: str, datos: dict) -> str:
+    """Vuelve a lanzar una etapa que murió por un reinicio del gateway o una instalación. Queda en el historial del
+    encargo como «reintentar-corte» (hseo reintentar solo cuenta los «reintentar»: el reintento de la etapa sigue
+    disponible para un fallo del trabajo) y en clientes/<web>/cortes.jsonl, con su causa."""
+    eid, etapa = datos["encargo"], datos["etapa"]
+    reg = {"ts": B.ahora(), "encargo": eid, "etapa": etapa, "causa": datos.get("causa", ""),
+           "causa_ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(datos.get("causa_ts") or time.time())))}
+    previos = Q.cortes_previos(slug, eid, etapa)
+    if Q.instalando():
+        r = "hay una instalación a medias: se relanzará cuando acabe"
+    elif previos >= Q.MAX_CORTES:      # demasiados cortes seguidos: a partir de aquí cuenta como un fallo cualquiera
+        _cargar("hseo_cli").reintentar(slug, eid, etapa)
+        r = f"reintentada (ya llevaba {previos} relanzamientos por corte: este gasta su reintento)"
+    elif E.leer(slug, eid).get("estado") not in ("parado", "en-curso"):
+        r = f"el encargo está «{E.leer(slug, eid).get('estado')}»: nada que relanzar"
+    else:
+        extra = {}
+        saltar = [s for s in Q.saltadas_de_la_ronda(slug, eid) if s != etapa]
+        if saltar and "saltar" in inspect.signature(E.rehacer_desde).parameters:   # la ronda cortada no repetía esas etapas
+            extra["saltar"] = saltar
+        E.rehacer_desde(slug, eid, etapa, "", "vigilancia", accion="reintentar-corte", **extra)
+        r = f"relanzada sin gastar su reintento (corte n.º {previos + 1} de {Q.MAX_CORTES}: {datos.get('causa') or 'infraestructura'})"
+    B.anotar(C.carpeta(slug) / "cortes.jsonl", {**reg, "resultado": r, "relanzada": r.startswith(("relanzada", "reintentada"))})
+    return r
+
+
 def arreglar(slug: str, firma: str) -> str:
     f = _dir(slug) / f"{firma}.json"
     inc = B.leer(f) or {}
@@ -240,6 +344,8 @@ def arreglar(slug: str, firma: str) -> str:
         if a == "reintentar":
             _cargar("hseo_cli").reintentar(slug, datos["encargo"], datos.get("etapa") or E.leer(slug, datos["encargo"])["etapas"][-1]["id"])
             r = "reintentada"
+        elif a == "reintentar-corte":
+            r = relanzar_corte(slug, datos)
         elif a == "firmar":
             r = "; ".join(f"{g}: {'ok' if ok_ else m}" for g, ok_, m in PU.vencidas()) or "nada que firmar"
         elif a == "recoger":

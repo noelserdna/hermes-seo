@@ -24,8 +24,12 @@ Etapa de una pipeline de hermes-seo (perfil habitual: `seo-redactor`).
   escribir a nadie ni tocar la configuración: eso es de una puerta.
 
 ## Procedimiento
-1. Aplica al borrador los cambios obligatorios de `verificacion.md` y `lectura.md`. Si alguno de los dos dijo CAMBIOS
-   y no puedes resolverlo, escríbelo arriba de todo: la puerta lo enseñará.
+1. Aplica al borrador lo que quede de los cambios obligatorios de `verificacion.md` (lo normal es que ya vengan
+   aplicados de la reescritura: mira `cambios-aplicados.md` si existe) y, de `lectura.md`, los cambios de forma
+   (quitar, reformular, enlazar). **No añades afirmaciones nuevas**: una sugerencia de lectura que pida escribir algo
+   que nadie ha verificado se deja sin aplicar y se apunta; no bloquea. Solo si queda sin resolver un cambio
+   obligatorio de la verificación, escríbelo arriba de todo y deja en `publicacion.json` `"error": "BLOQUEADO: <por
+   qué>"`: el sistema lo devolverá a redactar o a una persona. Respeta el tope de palabras de `ficha.json` si lo hay.
 2. Deja la versión final en `borrador.md` (sobrescribe) con su bloque inicial al día. **La fecha de actualización
    solo cambia si el contenido cambia de forma sustancial** (Google: «Avoid changing a page's date unless the content
    has substantially changed»): un cambio de título, meta, enlaces o una errata no la toca.

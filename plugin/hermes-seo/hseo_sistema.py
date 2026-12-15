@@ -5,7 +5,8 @@ Dos piezas, a propósito separadas:
             (disco: limpia registros y cachés regenerables y aligera los worktrees en puerta; copia: la repite; panel:
             lo reinicia). Como mucho 3 reparaciones al día. Deja HERMES_SEO_HOME/sistema.json.
   avisos    lo ejecuta un cron --no-agent de la coordinadora: lee sistema.json y avisa SOLO de lo que no se arregló
-            (una vez por problema), de que revisar dejó de correr o de que la vigilancia de una web se paró.
+            (una vez por problema), de que revisar dejó de correr, de que la vigilancia de una web se paró o de
+            que una instalación del plugin se quedó a medias (instalar.sh marca cuándo empieza y cuándo acaba).
 Si cae el propio Hermes avisa el latido externo (latido/), no esto.
 
   hseo_sistema.py revisar [--seco]   ·   hseo_sistema.py avisos
@@ -141,6 +142,12 @@ def avisos(ahora: float | None = None) -> list:
     if sal and ahora - sal[0].stat().st_mtime > 10 * 60:
         err = (B.leer(sal[0]) or {}).get("error", "")
         actuales["correo"] = f"hay {len(sal)} correo(s) sin salir desde hace más de 10 min{(': ' + err) if err else ''}"
+    # instalar.sh apunta «empezada» al empezar e «instalada» al acabar: si se cortó (se cayó el SSH, un error), el
+    # plugin y los perfiles pueden haber quedado a medias y la vigilancia no relanza etapas mientras lo crea en marcha
+    inst = B.leer(B.home() / "instalacion.json")
+    if isinstance(inst, dict) and inst.get("empezada") and not inst.get("instalada") and ahora - _ts(inst["empezada"]) > 30 * 60:
+        actuales["instalacion"] = (f"la instalación del plugin ({inst.get('version', '?')}) empezó el {str(inst['empezada'])[:16]} "
+                                   "y no terminó: vuelve a lanzar instalar.sh (con todo parado: hseo quieto)")
     for slug in C.listar():
         v = B.leer(C.carpeta(slug) / "vigilancia.json")
         if isinstance(v, dict) and ahora - _ts(v.get("ts")) > 15 * 60:

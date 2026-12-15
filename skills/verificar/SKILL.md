@@ -24,7 +24,11 @@ Etapa de una pipeline de hermes-seo (perfil habitual: `seo-verificador`).
   escribir a nadie ni tocar la configuración: eso es de una puerta.
 
 ## Procedimiento
-1. Lee el borrador (o el cambio) y la nota de fuentes. Sin el contexto del encargo: con desconfianza.
+1. Lee el borrador (o el cambio) y la nota de fuentes. Sin el contexto del encargo: con desconfianza. Si hay
+   `ficha.json`, léela: dice para quién es la pieza y su tope de palabras; no pidas ampliar lo que la ficha deja
+   fuera. **Si es una segunda pasada** (el encargo te da tu informe anterior y lo que cambió): comprueba solo que tus
+   cambios obligatorios están aplicados y las frases nuevas o cambiadas. Lo que ya aprobaste y sigue igual no se
+   reabre, salvo un error de hecho grave, que marcas `NUEVO-GRAVE`.
 2. Cada afirmación de hechos: abre la fuente y comprueba que dice eso (no más). **Si una fuente no se puede abrir**
    (403, 404, muro de pago, caída), la afirmación que depende de ella es un **cambio obligatorio**: quitarla o
    apoyarla en otra fuente que sí se pueda comprobar. Nunca la dejes «para que decida la puerta». Vigila el alcance («puede» ≠ «debe»,
@@ -34,8 +38,9 @@ Etapa de una pipeline de hermes-seo (perfil habitual: `seo-verificador`).
    texto alternativo (alt) de cada imagen. Compruébalos con el mismo rigor que el cuerpo y ponlos en la tabla.
 3. Si es un cambio técnico, comprueba que hace lo que dice el análisis y que no rompe nada evidente (redirecciones en
    bucle, canonical a otra página, páginas con tráfico que desaparecen).
-4. Escribe `verificacion.md`: tabla | Afirmación | Fuente | ¿Correcto? | Cambio |, la lista de cambios obligatorios y
-   en la última línea `VEREDICTO: APROBADO` o `VEREDICTO: CAMBIOS`. Nunca «aprobado con reservas».
+4. Escribe `verificacion.md`. **Primera línea: `OBLIGATORIOS: N`** (cuántos cambios obligatorios pides; el sistema
+   lee esa línea). Después la tabla | Afirmación | Fuente | ¿Correcto? | Cambio |, la lista numerada de cambios
+   obligatorios y en la última línea `VEREDICTO: APROBADO` (N = 0) o `VEREDICTO: CAMBIOS`. Nunca «aprobado con reservas».
 
 ## Al terminar
 Termina tu respuesta con una sola línea que resuma el resultado (la estación la usa como resumen de la tarjeta).

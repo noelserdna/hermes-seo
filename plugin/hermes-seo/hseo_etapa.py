@@ -6,12 +6,24 @@ elige ejecutor y modelo, monta el encargo para el agente, lo lanza, comprueba qu
 
 Última línea de stdout: JSON {outcome: done|failed|scheduled|busy, reason, resumen, puerta, run, cost_usd, minutes}.
 La estación solo traduce `outcome` a una acción del kanban.
+
+Convergencia de una pieza (fin): la etapa que verifica el texto (la que tiene `si_cambios` hacia donde se escribe) es
+el ÚNICO punto donde se decide si se reescribe. Mira a la vez su veredicto, lo obligatorio de la revisión de lectura
+(que va antes), el tope de palabras de la ficha (contado por código) y lo que el redactor dejó pendiente. Si hay algo:
+UNA reescritura con las rutas de los informes enteros; si ya se gastó (E.TOPE_REDACCIONES), no se abre una puerta de
+publicar sin nada que publicar: se abre la puerta «no-converge» y decide una persona.
+
+Lo que el motor lee de los informes (y nada más; no analiza sus tablas):
+  primeras líneas de verificacion.md y lectura.md   «OBLIGATORIOS: N»
+  última línea de ambos                              «VEREDICTO: APROBADO|CAMBIOS»
+  primeras líneas de cambios-aplicados.md (redactor) «PENDIENTES: N»
 """
 from __future__ import annotations
 
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -186,13 +198,18 @@ def ejecutar(slug: str, eid: str, etapa: str) -> dict:
     prompt = PROMPT.format(etapa=etapa, titulo=titulo, skill=s["skill"], dir=d, salida=salida, idioma=cfg["idioma"],
                            previas=", ".join(previas) or "nothing (first stage)",
                            ruta_skill=f" (read {skill_md})" if ejecutor == "claude" else "")
+    prompt += _ficha_en_prompt(slug, eid, d, p, s, cfg)
     feedback = d / ".estado" / f"feedback-{etapa}.txt"
     if feedback.exists():
         prompt += "\n\nWhat the person asked to change last time (apply it):\n" + feedback.read_text()[:4000]
     fb_verif = d / ".estado" / f"feedback-verificacion-{etapa}.txt"
-    if fb_verif.exists():
-        prompt += ("\n\nThe fact-check of your previous version asked for changes. Apply EVERY mandatory change below "
-                   "(and keep what was right):\n" + fb_verif.read_text()[:4000])
+    if fb_verif.exists():   # entero: trae las rutas de los informes, no un recorte de su texto
+        prompt += ("\n\nThe reviews (fact-check and reading review) of your previous version asked for changes. This is "
+                   "the single rewrite: read IN FULL the reports listed below and apply EVERY mandatory change "
+                   "(and keep what was right):\n" + fb_verif.read_text())
+    nota = d / ".estado" / f"nota-{etapa}.txt"
+    if nota.exists():   # p. ej. a la segunda verificación: dónde está su informe anterior y qué cambió
+        prompt += "\n\nNote for this round (read it first):\n" + nota.read_text()
     modelo = M.para(etapa, ejecutor, slug, s["perfil"])
     antes = (d / salida).stat().st_mtime if (d / salida).exists() else 0
     env = {**os.environ, "HERMES_SEO_HOME": str(B.home())}
@@ -222,7 +239,8 @@ def ejecutar(slug: str, eid: str, etapa: str) -> dict:
         res = {"outcome": "failed", "reason": f"el ejecutor acabó sin resultado (código {r.returncode}): "
                                               f"{(r.stdout[-150:] + ' ' + r.stderr[-150:]).strip() or 'sin salida'}"}
     if res.get("outcome") == "done":
-        rehecha = any((d / ".estado" / n).exists() for n in (f"feedback-{etapa}.txt", f"feedback-verificacion-{etapa}.txt"))
+        rehecha = any((d / ".estado" / n).exists() for n in (f"feedback-{etapa}.txt", f"feedback-verificacion-{etapa}.txt",
+                                                             f"nota-{etapa}.txt"))
         if not (d / salida).exists() or (d / salida).stat().st_size == 0:
             res = {**res, "outcome": "failed", "reason": f"la etapa terminó sin dejar {salida}"}
         elif (d / salida).stat().st_mtime <= antes and not rehecha:
@@ -230,6 +248,211 @@ def ejecutar(slug: str, eid: str, etapa: str) -> dict:
         elif (d / salida).stat().st_mtime <= antes:   # al rehacer, puede que lo pedido ya estuviera: lo confirman las siguientes
             res = {**res, "resumen": (res.get("resumen") or "") + f" (sin cambios en {salida}: lo pedido ya estaba)"}
     return {**res, "salida": salida, "ejecutor": ejecutor, "modelo": modelo}
+
+
+# ── la ficha de la pieza y el tope de palabras ──────────────────────────────────────────────────────────────────────
+def _limites_web(cfg: dict) -> dict | None:
+    """capacidades.publicacion.limites de la web: {palabras, margen}. Sin la clave, None (no hay tope)."""
+    lim = ((cfg.get("capacidades") or {}).get("publicacion") or {}).get("limites")
+    return E.tope_y_maximo(lim.get("palabras"), lim.get("margen")) if isinstance(lim, dict) else None
+
+
+def _salida_de(p: dict, etapa: str) -> str:
+    s = next((x for x in p.get("etapas", []) if x.get("id") == etapa), {})
+    return s.get("salida") or f"{etapa}.md"
+
+
+def _cuenta(slug: str, eid: str, d: Path, p: dict) -> tuple:
+    """(tope de la pieza o None, palabras del borrador o None), contadas por código."""
+    lim = E.limites(slug, eid)
+    borr = d / _salida_de(p, PL.escritura(p)) if PL.escritura(p) else None
+    if not lim or not borr or borr.suffix != ".md" or not borr.exists():
+        return lim, None
+    return lim, E.palabras(borr.read_text(errors="replace"))
+
+
+def _ficha_en_prompt(slug: str, eid: str, d: Path, p: dict, s: dict, cfg: dict) -> str:
+    """Lo que la etapa tiene que saber de la ficha. Sin ficha (encargos anteriores) no se añade nada."""
+    if s.get("ficha"):
+        lim = _limites_web(cfg)
+        return (f"\nAlso leave the piece card: {d / E.FICHA} (see the skill: reader, what is explained, what is only "
+                "linked, format). " + (f"Word limit of this website: {lim['palabras']} (hard limit {lim['margen']}); "
+                                       "the system writes it into the card, do not choose it."
+                                       if lim else "This website has no word limit: do not invent one."))
+    if not (d / E.FICHA).exists():
+        return ""
+    t = (f"\nPiece card: {d / E.FICHA} — read it first; it binds every stage (reader, what the piece explains, what it "
+         "only links to, format, word limit and what a person has decided).")
+    lim, n = _cuenta(slug, eid, d, p)
+    if lim:
+        t += f" Word limit: {lim['palabras']} (hard limit {lim['margen']}; exceeding it is a mandatory change)."
+        if n is not None:
+            t += (f" The draft has {n} words now, counted by code (no front matter, no code blocks): "
+                  f"{max(lim['margen'] - n, 0)} left.")
+    return t
+
+
+def _cerrar_ficha(slug: str, d: Path) -> None:
+    """Tras la etapa que deja la ficha: el tope lo pone el CÓDIGO desde la configuración de la web (no el modelo). Si
+    la etapa no dejó ficha y la web tiene tope, se crea la mínima; sin tope y sin ficha, no se crea nada."""
+    lim = _limites_web(C.leer(slug))
+    fi = B.leer(d / E.FICHA)
+    if not isinstance(fi, dict):
+        if not lim:
+            return
+        fi = {"origen": "la puso el sistema: la investigación no dejó una ficha válida"}
+    for k in ("palabras_max", "margen"):
+        fi.pop(k, None)
+    if lim:
+        fi.update(palabras_max=lim["palabras"], margen=lim["margen"])
+    B.escribir(d / E.FICHA, fi)
+
+
+# ── lo que el motor lee de los informes (la primera línea de resultado) ──────────────────────────────────────────────
+def _cifra(f: Path, clave: str) -> int | None:
+    """«CLAVE: N» en las primeras líneas con texto de un informe (None si no lo dice o no existe)."""
+    try:
+        cabeza = [l for l in f.read_text(errors="replace").splitlines() if l.strip()][:6]
+    except OSError:
+        return None
+    m = re.search(rf"\b{clave}\s*:\s*\**\s*(\d+)", "\n".join(cabeza), re.I)
+    return int(m.group(1)) if m else None
+
+
+def _obligatorios(f: Path) -> tuple:
+    """(cuántos cambios obligatorios pide el informe, si lo dice él). Sin la línea «OBLIGATORIOS: N», manda el
+    veredicto: CAMBIOS cuenta como que los hay (no se sabe cuántos)."""
+    n = _cifra(f, "OBLIGATORIOS")
+    if n is not None:
+        return n, True
+    return (1 if _cargar("hseo_revision")._veredicto(f) == "CAMBIOS" else 0), False
+
+
+def _lectura_previa(p: dict, enc: dict, etapa: str) -> dict | None:
+    """La etapa de revisión de lectura (salida lectura.md) si en ESTE encargo corre antes de `etapa`. Manda el orden
+    con el que se lanzó el encargo, no el de la pipeline de hoy: en uno anterior al cambio de orden la lectura va
+    después de verificar, y su informe de una ronda pasada no debe contar en la verificación de la siguiente."""
+    orden = [x["id"] for x in enc["etapas"]]
+    lec = next((x for x in p["etapas"] if x.get("salida") == PL.LECTURA and x["id"] in orden), None)
+    return lec if lec and etapa in orden and orden.index(lec["id"]) < orden.index(etapa) else None
+
+
+CHEQUEO_OBLIGA = ("hecho-viejo", "demo-falta", "demo-forma")   # lo demás del chequeo sin modelo solo informa
+
+
+def _chequeo(slug: str, eid: str, d: Path, p: dict) -> list:
+    """Chequeo del borrador sin modelo (hseo_texto): deja chequeo.json entero para quien revise y devuelve como
+    motivo de reescritura solo lo que no admite opinión: una cifra de la web ya retirada (hechos.json) o la
+    demostración que la web exige y falta. Si algo falla aquí, no frena la pieza."""
+    try:
+        borr = d / _salida_de(p, PL.escritura(p)) if PL.escritura(p) else None
+        if not borr or borr.suffix != ".md" or not borr.exists():
+            return []
+        r = _cargar("hseo_texto").revisar(borr, C.leer(slug), _cargar("hseo_hechos").leer(slug), E.ficha(slug, eid) or None)
+        B.escribir(d / "chequeo.json", r)
+        graves = [h for h in r.get("hallazgos", []) if h.get("gravedad") == "grave" and h.get("codigo") in CHEQUEO_OBLIGA]
+        if not graves:
+            return []
+        return [{"codigo": "chequeo", "informe": "chequeo.json", "obligatorios": len(graves),
+                 "texto": "El chequeo sin modelo (chequeo.json) encuentra: "
+                          + "; ".join(f"línea {h.get('linea')}: {h.get('detalle')}" for h in graves[:5])}]
+    except Exception:   # noqa: BLE001
+        return []
+
+
+def _motivos(slug: str, enc: dict, p: dict, s: dict, d: Path, etapa: str) -> list:
+    """Cambios obligatorios que siguen abiertos al acabar la etapa que verifica el texto. Cada uno: {codigo, texto}."""
+    f = d / (s.get("salida") or f"{etapa}.md")
+    out = []
+    if _cargar("hseo_revision")._veredicto(f) == "CAMBIOS":
+        n, dicho = _obligatorios(f)
+        out.append({"codigo": "verificacion", "informe": f.name, "obligatorios": n if dicho else None,
+                    "texto": f"La verificación de datos ({f.name}) pide cambios"
+                             + (f": {n} obligatorio{'s' if n != 1 else ''}" if dicho else "")})
+    lec = _lectura_previa(p, enc, etapa)
+    fl = d / PL.LECTURA
+    if lec and fl.exists() and not enc.get("lectura_entregada") and E.ficha(slug, enc["id"]).get("lectura") != "sugerencias":
+        n, dicho = _obligatorios(fl)
+        if n:
+            out.append({"codigo": "lectura", "informe": fl.name, "obligatorios": n if dicho else None,
+                        "texto": f"La revisión de lectura ({fl.name}) pide " + (f"{n} cambio{'s' if n != 1 else ''} obligatorio{'s' if n != 1 else ''}" if dicho
+                                                                                else "cambios (no dice cuántos son obligatorios)")})
+    lim, n = _cuenta(slug, enc["id"], d, p)
+    if lim and n is not None and n > lim["margen"]:
+        out.append({"codigo": "palabras", "palabras": n, "tope": lim["palabras"], "margen": lim["margen"],
+                    "texto": f"El borrador tiene {n} palabras y el tope es {lim['palabras']} (no se puede pasar de "
+                             f"{lim['margen']}): contado por código, sobran {n - lim['margen']}"})
+    out += _chequeo(slug, enc["id"], d, p)
+    pend = _cifra(d / "cambios-aplicados.md", "PENDIENTES") or 0
+    if pend:
+        out.append({"codigo": "redactor", "pendientes": pend, "informe": "cambios-aplicados.md",
+                    "texto": f"El redactor dejó {pend} cambio{'s' if pend != 1 else ''} obligatorio{'s' if pend != 1 else ''} "
+                             "sin aplicar (cambios-aplicados.md dice por qué)"})
+    return out
+
+
+def _material(slug: str, enc: dict, p: dict, s: dict, d: Path, etapa: str) -> dict:
+    """Guarda numerados el informe de esta etapa, el de la verificación y el borrador de esta ronda, y devuelve lo que
+    una reescritura necesita: las RUTAS de los informes enteros (nunca su texto recortado), la nota para la segunda
+    verificación y las etapas que no se repiten."""
+    esc = PL.escritura(p)
+    f = d / (s.get("salida") or f"{etapa}.md")
+    copia = E.copia_numerada(f)
+    ver = next((x for x in p["etapas"] if x.get("si_cambios") == esc), None)
+    copia_v = copia if ver is None or ver["id"] == etapa else E.copia_numerada(d / _salida_de(p, ver["id"]))
+    borr = d / _salida_de(p, esc)
+    copia_b = E.copia_numerada(borr) if borr.suffix == ".md" else None
+    E.copia_numerada(d / "cambios-aplicados.md", mover=True)   # el de la ronda anterior no vale para la siguiente
+    lec = _lectura_previa(p, enc, etapa)
+    hay_lectura = bool(lec) and (d / PL.LECTURA).exists()
+    informes = []
+    if copia_v:
+        informes.append(f"- Verificación de datos: {copia_v}")
+    if hay_lectura:
+        informes.append(f"- Revisión de lectura: {d / PL.LECTURA} (lo obligatorio, siempre; sus sugerencias, solo si caben)")
+    if (d / E.FICHA).exists():
+        informes.append(f"- Ficha de la pieza: {d / E.FICHA} (lector, qué se explica, qué solo se enlaza, decisiones)")
+    notas = {}
+    if ver and copia_v:
+        notas[ver["id"]] = (
+            f"Segunda pasada sobre un texto que ya revisaste. Tu informe anterior: {copia_v}."
+            + (f" El borrador de entonces: {copia_b}." if copia_b else "")
+            + f" Lo que el redactor dice que cambió: {d / 'cambios-aplicados.md'} (si existe).\n"
+            "Comprueba solo dos cosas: que cada cambio obligatorio de tu informe anterior está aplicado, y las frases "
+            "nuevas o cambiadas (compáralas con el borrador anterior). Lo que ya diste por bueno y no ha cambiado no se "
+            "reabre, salvo un error de hecho grave: márcalo como NUEVO-GRAVE.")
+    lim, n = _cuenta(slug, enc["id"], d, p)
+    nl = _obligatorios(d / PL.LECTURA) if hay_lectura else (0, False)
+    return {"copia": str(copia or ""), "informes": informes, "notas": notas, "saltar": [lec["id"]] if hay_lectura else [],
+            "lectura": hay_lectura, "lectura_pide": {"obligatorios": nl[0], "dicho": nl[1]}, "limites": lim, "palabras": n}
+
+
+def _aviso_reescritura(d: Path, mat: dict, motivos: list, bloqueo: str = "") -> str:
+    """Lo que recibe quien reescribe: qué leer (rutas), el tope y cómo decir lo que no pudo aplicar."""
+    l = []
+    if bloqueo:
+        l += ["La preparación no pudo llevar el texto a la web y pide rehacerlo. Lo que dejó dicho: " + bloqueo, ""]
+    l += ["Reescritura única. Lee ENTEROS estos informes (aquí no va ningún resumen de ellos) y aplica en una sola "
+          "pasada todos sus cambios obligatorios, conservando lo que estaba bien:", *mat["informes"], "",
+          "Por qué se reescribe:", *[f"- {m['texto']}" for m in motivos]]
+    lim, n = mat["limites"], mat["palabras"]
+    if lim:
+        l += ["", f"Tope de palabras: {lim['palabras']} (no se puede pasar de {lim['margen']})."
+              + (f" El borrador tiene ahora {n}, contadas por código (sin el bloque inicial ni los bloques de código)." if n is not None else "")
+              + " Pasar del tope es un cambio obligatorio: si algo no cabe, recorta otra cosa o déjalo pendiente y dilo."]
+    l += ["", "Si los dos informes chocan, manda la verificación. Lo nuevo que escribas volverá a verificarse.",
+          f"Al terminar deja {d / 'cambios-aplicados.md'}: primera línea «PENDIENTES: N» (cambios obligatorios que NO "
+          "has podido aplicar; 0 si están todos) y debajo una línea por cada cambio pedido: aplicado o no, dónde y, si "
+          "no, por qué."]
+    return "\n".join(l)
+
+
+def _apunta(slug: str, enc: dict, etapa: str, res: dict, t0: float, resultado: str) -> None:
+    B.anotar(C.carpeta(slug) / "etapas.jsonl", {
+        "ts": B.ahora(), "encargo": enc["id"], "pipeline": enc["pipeline"], "etapa": etapa,
+        "tarjeta": (enc.get("tarjetas") or {}).get(etapa, ""), "resultado": resultado, "motivo": res.get("reason", ""),
+        "ejecutor": res.get("ejecutor", ""), "modelo": res.get("modelo", ""),
+        "minutos": round((time.time() - t0) / 60, 1), "coste_usd": res.get("cost_usd", 0), "puerta": res.get("puerta", "")})
 
 
 def _bloqueo(d: Path) -> str:
@@ -244,38 +467,84 @@ def fin(slug: str, eid: str, etapa: str, res: dict, t0: float) -> dict:
     res.setdefault("resumen", "")
     pipeline = PL.cargar(enc["pipeline"], slug)
     s = next((x for x in pipeline["etapas"] if x["id"] == etapa), {})
-    clave_vueltas = "vueltas_verificacion" if etapa == "verificar" else f"vueltas_{etapa}"   # una vuelta por etapa
+    d = E.carpeta(slug, eid)
+    if res.get("outcome") == "done" and s.get("ficha"):
+        _cerrar_ficha(slug, d)
+    if res.get("outcome") == "done" and s.get("salida") == PL.LECTURA and enc.get("lectura_entregada"):
+        enc.pop("lectura_entregada", None)   # hay un informe de lectura nuevo: aún no lo ha recibido nadie
+        E.guardar(slug, enc)
     if res.get("outcome") == "done" and s.get("si_cambios"):
-        d = E.carpeta(slug, eid)
         f = d / (s.get("salida") or f"{etapa}.md")
-        destino = texto = ""
-        # Si la preparación se declaró bloqueada (lo pendiente pide volver a escribir: no puede añadir afirmaciones
-        # que nadie ha verificado), repetir «preparar» no arregla nada: vuelve a donde se rehace el texto. Una vez,
-        # con su propio contador, aunque la vuelta a preparar ya se hubiera gastado y aunque la comprobación apruebe
-        # (solo mira los cambios de la verificación: sin esto se abría una puerta de publicar sin nada que publicar).
-        bloqueo = _bloqueo(d) if etapa != "verificar" else ""
-        if _cargar("hseo_revision")._veredicto(f) == "CAMBIOS" or bloqueo:
-            rehacer = (pipeline.get("puerta") or {}).get("rehacer") or ""
-            if bloqueo and rehacer and rehacer != s["si_cambios"] and not int(enc.get("vueltas_bloqueo") or 0):
-                destino, clave_vueltas = rehacer, "vueltas_bloqueo"
-                texto = ("La preparación no pudo llevar el texto a la web y pide rehacerlo. Aplica los cambios obligatorios "
-                         "de verificacion.md y todos los de lectura.md; lo nuevo que escribas volverá a verificarse.\n\n"
-                         f"Lo que dejó dicho la preparación: {bloqueo[:1500]}\n\n" + f.read_text(errors="replace")[:2200])
-            elif not bloqueo and int(enc.get(clave_vueltas) or 0) == 0:
-                destino, texto = s["si_cambios"], f.read_text(errors="replace")[:4000]
-        if destino:
-            # una sola vuelta automática: el texto vuelve a la etapa indicada con los cambios pedidos, sin pasar por
-            # la persona; las tarjetas siguientes no deben arrancar (la tarjeta se da por fallida y la rehace el bucle)
-            (d / f"{f.stem}-1{f.suffix}").write_text(f.read_text(errors="replace"))
-            enc.update(estado="en-vuelta", **{clave_vueltas: 1}, vuelta_pendiente={"desde": destino, "texto": texto})
+        esc = PL.escritura(pipeline)
+        en_encargo = [x["id"] for x in enc["etapas"]]
+        motivos, bloqueo = [], ""
+        if s["si_cambios"] == esc:
+            # la etapa que verifica el TEXTO: el único punto donde se decide reescribir, con todo a la vez
+            motivos = _motivos(slug, enc, pipeline, s, d, etapa)
+        else:
+            # la comprobación de lo preparado. Si la preparación se declaró bloqueada (lo pendiente pide volver a
+            # escribir: no puede añadir afirmaciones que nadie ha verificado), repetir «preparar» no arregla nada:
+            # vuelve a donde se escribe, aunque la comprobación apruebe (solo mira los cambios de la verificación)
+            bloqueo = _bloqueo(d)
+            if bloqueo and esc in en_encargo:
+                motivos = [{"codigo": "bloqueo", "texto": "La preparación no pudo llevar el texto a la web: " + bloqueo[:400]}]
+        if motivos and E.puede_reescribir(enc):
+            # UNA reescritura automática: el texto vuelve a donde se escribe con las rutas de los informes enteros, sin
+            # pasar por la persona; las tarjetas siguientes no deben arrancar (la tarjeta se da por fallida y la rehace
+            # el bucle). La revisión de lectura no se repite.
+            mat = _material(slug, enc, pipeline, s, d, etapa)
+            gastadas = E.reescrituras(enc)
+            for k in ("vueltas_verificacion", "vueltas_bloqueo"):   # los dos contadores de antes ya van sumados
+                enc.pop(k, None)
+            enc.update(estado="en-vuelta", reescrituras=gastadas + 1,
+                       vuelta_pendiente={"desde": esc, "texto": _aviso_reescritura(d, mat, motivos, bloqueo),
+                                         "notas": mat["notas"], "saltar": mat["saltar"]})
+            if mat["lectura"]:
+                enc["lectura_entregada"] = True
             E.guardar(slug, enc)
-            res = {**res, "outcome": "failed", "reason": f"la verificación pidió cambios: vuelve a {destino} (una vez)",
+            quien = "la preparación se declaró bloqueada" if bloqueo else "la verificación pidió cambios"
+            if not bloqueo and not any(m["codigo"] == "verificacion" for m in motivos):
+                quien = "quedan cambios obligatorios (" + ", ".join(m["codigo"] for m in motivos) + ")"
+            res = {**res, "outcome": "failed", "reason": f"{quien}: vuelve a {esc} (una vez)", "vuelta": esc,
+                   "motivos": [m["codigo"] for m in motivos]}
+            _apunta(slug, enc, etapa, res, t0, "cambios")
+            return res
+        if motivos and (pipeline.get("puerta") or {}).get("tipo") == "publicar":
+            # ya se reescribió y sigue sin cerrar: no se prepara ni se abre una puerta de publicar sin nada que
+            # publicar. Decide una persona en la puerta «no-converge» (su decisión da una vuelta nueva)
+            mat = _material(slug, enc, pipeline, s, d, etapa)
+            enc.update(estado="en-puerta",
+                       no_converge={"ts": B.ahora(), "etapa": etapa, "redacciones": 1 + E.reescrituras(enc),
+                                    "motivos": motivos, "informes": mat["informes"], "notas": mat["notas"],
+                                    "saltar": mat["saltar"], "limites": mat["limites"], "palabras": mat["palabras"],
+                                    "lectura": mat["lectura_pide"]})
+            if mat["lectura"]:   # la salida que elija la persona lleva el informe de lectura: no vuelve a contar
+                enc["lectura_entregada"] = True
+            E.guardar(slug, enc)
+            res = {**res, "outcome": "failed", "no_converge": True, "motivos": [m["codigo"] for m in motivos],
+                   "reason": f"no converge tras {1 + E.reescrituras(enc)} redacciones: lo decide una persona"}
+            try:
+                res["puerta"] = _cargar("hseo_puertas").abrir_no_converge(slug, eid)["id"]
+                res["reason"] += f" (puerta {res['puerta']})"
+            except Exception as x:   # sin puerta nadie se enteraría: queda parado y lo ve la vigilancia
+                enc = E.leer(slug, eid)
+                enc["estado"] = "parado"
+                E.guardar(slug, enc)
+                res["puerta_error"] = str(x)[:300]
+            _apunta(slug, enc, etapa, res, t0, "no-converge")
+            return res
+        clave_vueltas = f"vueltas_{etapa}"   # la vuelta a «preparar» no es una reescritura: su propio contador, una vez
+        if (not motivos and s["si_cambios"] != esc and _cargar("hseo_revision")._veredicto(f) == "CAMBIOS"
+                and not int(enc.get(clave_vueltas) or 0)):
+            copia = E.copia_numerada(f)
+            destino = s["si_cambios"]
+            enc.update(estado="en-vuelta", **{clave_vueltas: 1},
+                       vuelta_pendiente={"desde": destino, "texto": "La comprobación final dice que faltan cambios por "
+                                         f"aplicar. Léela ENTERA y aplica lo que falta, en todas las versiones: {copia}"})
+            E.guardar(slug, enc)
+            res = {**res, "outcome": "failed", "reason": f"la comprobación pidió cambios: vuelve a {destino} (una vez)",
                    "vuelta": destino}
-            B.anotar(C.carpeta(slug) / "etapas.jsonl", {
-                "ts": B.ahora(), "encargo": eid, "pipeline": enc["pipeline"], "etapa": etapa,
-                "tarjeta": (enc.get("tarjetas") or {}).get(etapa, ""), "resultado": "cambios", "motivo": res["reason"],
-                "ejecutor": res.get("ejecutor", ""), "modelo": res.get("modelo", ""),
-                "minutos": round((time.time() - t0) / 60, 1), "coste_usd": res.get("cost_usd", 0), "puerta": ""})
+            _apunta(slug, enc, etapa, res, t0, "cambios")
             return res
     if res.get("outcome") == "done" and ultima and isinstance(PL.cargar(enc["pipeline"], slug).get("memoria"), dict):
         _cargar("hseo_wiki").de_salida(slug, eid, PL.cargar(enc["pipeline"], slug)["memoria"])

@@ -346,3 +346,30 @@ en los cuatro `cliente.json`; revisar que ningún `preguntas-decision.md` tenga 
 
 Sin verificar: nada se ha probado en el servidor ni contra servicios reales, salvo el recuento de IA sobre las rondas
 reales del 01-12 (copiadas): las cifras de cita no cambian y Platzi aparece citado en 24 de 30 respuestas de Claude.
+
+## 15-12: tanda 1 del plan de mejoras (rama `mejoras-tanda1`, SIN instalar)
+
+- **Piezas que cierran** (`hseo_etapa.py`, `hseo_encargos.py`, `hseo_puertas.py`, pipelines `articulo` y
+  `actualizacion`): la investigación deja `ficha.json` (lector, qué se explica, qué se enlaza; el tope lo pone el código
+  desde `capacidades.publicacion.limites`); orden nuevo redactar → revisar-lectura → verificar; al acabar verificar se
+  decide con todo junto (verificación, obligatorios de lectura, tope contado por código, pendientes del redactor y
+  chequeo sin modelo) y hay UNA reescritura, con las rutas de los informes enteros. Contador único `reescrituras`
+  (tope 2 redacciones). Si no cierra, puerta `no-converge` con salidas (subir el tope, enlazar en vez de explicar, solo
+  lo de verificación, otra cosa, descartar); la decisión se apunta en la ficha y da una vuelta nueva, igual que «cambios»
+  en la puerta de publicar. Los informes llevan `OBLIGATORIOS: N` arriba; el redactor deja `cambios-aplicados.md` con
+  `PENDIENTES: N`. Los encargos ya lanzados conservan su orden. En el correo, las salidas nuevas van como `ELEGIR <código>`.
+- **Hechos de la web** (`hseo_hechos.py`, `clientes/<web>/hechos.json`, `hseo hechos <web> [poner|quitar]`; fijar uno
+  pide aprobación): la página de wiki `hechos` se genera de ahí y las etapas la reciben. **Chequeo sin modelo**
+  (`hseo_texto.py`, `hseo texto <fichero> --web <web>`): palabras (regla única), tope, `draft`, enlaces, cifras sin
+  fuente, frases de máquina, cifras retiradas y demostración. En el flujo deja `chequeo.json` y solo obligan a
+  reescribir la cifra retirada y la demostración que falta (`capacidades.publicacion.demostracion: true`).
+- **Instalar sin cortar** (`hseo_quieto.py`, `hseo quieto [--esperar N]`): tarjetas, cerrojos, despliegues, rondas de IA,
+  crons con modelo. `instalar.sh` lo usa (código 3) y deja `instalaciones.jsonl`. La vigilancia da una etapa por colgada
+  a `max_runtime` × 1,5 sin señales; una tarjeta `blocked` sin fallo apuntado se reintenta a los 15 min; los cortes por
+  reinicio o instalación (`cortes.jsonl`) no gastan reintento (máximo 2 por etapa).
+
+Al instalar: `limites` de DesarrolloMCP (`{"palabras": 1800, "margen": 2000}`); sembrar `hechos.json` de cada web; mover
+`revisar-lectura` delante de `verificar` en las pipelines propias `caso`, `temario` y `uso-escribir` y dar a sus skills
+`dmcp-*` el párrafo de reescritura. Pendiente: `volver.sh` no consulta `quieto`; la segunda vuelta de `comprobar` sigue
+yendo a la puerta de publicar con aviso grave. Sin verificar en el servidor: `gateway-starts.log`, el esquema de
+`cron/executions.db` y los campos de `kanban list --json` en Hermes 1.0.2; nada probado con un modelo real.

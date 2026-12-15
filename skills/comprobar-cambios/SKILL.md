@@ -45,7 +45,8 @@ verificar el texto entero, solo que lo que la verificación pidió está hecho, 
    por código cuando hay worktree.
 3. Para cada cambio obligatorio y cada versión: ¿está aplicado? Busca la frase que había que quitar o cambiar (y sus
    equivalentes en el otro idioma) y comprueba que lo nuevo dice lo que pidió la verificación, ni más ni menos.
-4. Tú no corriges el texto: solo compruebas. Escribe `comprobacion.md` con una tabla | Cambio | Versión | ¿Aplicado? |
+4. `lectura.md` no es tuyo: sus cambios obligatorios ya pasaron por la reescritura y sus sugerencias no bloquean.
+   Tú no corriges el texto: solo compruebas. Escribe `comprobacion.md` con una tabla | Cambio | Versión | ¿Aplicado? |
    Dónde |, y en la última línea `VEREDICTO: APROBADO` (todo aplicado en todas las versiones) o `VEREDICTO: CAMBIOS`
    (con la lista exacta de lo que falta y en qué versión).
 

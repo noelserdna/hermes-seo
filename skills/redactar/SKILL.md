@@ -30,7 +30,10 @@ Etapa de una pipeline de hermes-seo (perfil habitual: `seo-redactor`).
    `contexto-cliente.md` trae «Guías de la web», **léelas antes de escribir**: su voz, estilo y estructura mandan sobre
    las reglas genéricas de abajo (longitud, título, preguntas frecuentes…). Si piden un gráfico o figura, marca dónde
    va con una línea `[GRÁFICO: qué muestra y con qué datos de la investigación]`; lo monta «preparar».
-1. Lee `investigacion.md`, el brief, la voz y el público de `contexto-cliente.md` y, si es una actualización, la
+1. Si hay `ficha.json`, léela antes que nada: fija el lector y lo que se le da por sabido, qué se explica (`explica`),
+   qué solo se enlaza (`enlaza`), el formato, el tope de palabras (`palabras_max`; nunca pases de `margen`) y lo que
+   haya decidido una persona (`decisiones`). Manda sobre las reglas genéricas de longitud. Sin ficha, sigue como siempre.
+   Lee `investigacion.md`, el brief, la voz y el público de `contexto-cliente.md` y, si es una actualización, la
    página actual (descárgala; si la web vive en un repo que puedes leer, lee su fichero). Si hay `feedback` de una ronda anterior en el encargo, aplícalo primero.
 2. Estructura: título de 40 a 60 caracteres con la búsqueda principal; la respuesta en las dos primeras frases;
    apartados que respondan las preguntas reales (cada uno empieza respondiendo); un ejemplo concreto que haga de hilo;
@@ -48,6 +51,11 @@ Etapa de una pipeline de hermes-seo (perfil habitual: `seo-redactor`).
    ---
    ```
    y debajo el texto en Markdown.
+6. **Si es una reescritura** (el encargo te da las rutas de los informes): es la única. Lee cada informe ENTERO y
+   aplica todos sus cambios obligatorios en una pasada; las sugerencias, solo si caben. Si chocan, manda la
+   verificación. Lo que no quepa en el tope no se mete a la fuerza: se deja pendiente y se dice. Deja además
+   `cambios-aplicados.md`: **primera línea `PENDIENTES: N`** (obligatorios que no has podido aplicar; `0` si están
+   todos; el sistema lee esa línea) y debajo una línea por cambio pedido: aplicado o no, dónde y, si no, por qué.
 
 ## Al terminar
 Termina tu respuesta con una sola línea que resuma el resultado (la estación la usa como resumen de la tarjeta).

@@ -9,6 +9,11 @@ el gesto de una persona en decidir(); queda una ventana para deshacer; después 
 decidió y ejecuta lo aprobado: publicar con el adaptador del cliente, lanzar otra pipeline, rehacer desde una etapa
 con lo que se pidió, o cerrar el encargo.
 
+Puerta «no-converge»: la abre el motor (hseo_etapa.fin), no una pipeline, cuando una pieza ya gastó su reescritura
+automática y siguen quedando cambios obligatorios. No publica nada: resume qué pide cada revisor y por qué chocan, y
+ofrece salidas cerradas (subir el tope, enlazar en vez de explicar, dejar lo de lectura como sugerencia, decir otra
+cosa o descartar). La salida elegida se apunta en la ficha de la pieza y da derecho a UNA vuelta nueva.
+
 Siempre decide una persona. Con un aviso grave de la revisión (p. ej. la verificación pidió cambios) no se puede
 aprobar: solo pedir cambios o descartar; la salida de emergencia es «decidir-local --forzar <motivo>», que queda escrita.
 
@@ -56,7 +61,8 @@ APRUEBA = ("acepto", "algunas")
 CARTERA = "__cartera__"   # puertas del sistema (novedades, mejoras del plugin), no de una web   # los verbos que ejecutan lo aprobado (con un aviso grave, bloqueados)
 DESHACER_DEFECTO_S = 180
 EMOJI = {"alta": "🧭", "plan-tecnico": "🛠", "plan-editorial": "🗺", "publicar": "🚀", "cambio-tecnico": "🔧",
-         "decision": "📊", "veredicto": "⚖️", "mantenimiento": "🩺", "difusion": "📣", "adoptar": "🆕", "mejora": "⬆️", "retirar": "🗑"}
+         "decision": "📊", "veredicto": "⚖️", "mantenimiento": "🩺", "difusion": "📣", "adoptar": "🆕", "mejora": "⬆️", "retirar": "🗑",
+         "no-converge": "🔁"}
 _APROBAR = {"verbo": "acepto", "etiqueta": "✅ De acuerdo"}
 _CAMBIOS = {"verbo": "cambios", "etiqueta": "✏️ Cambios", "texto": True}
 _NO = {"verbo": "rechazo", "etiqueta": "❌ No", "texto": True}
@@ -79,7 +85,11 @@ OPCIONES = {
     "retirar": [{"verbo": "acepto", "etiqueta": "🗑 Retirar"}, {"verbo": "descarto", "etiqueta": "↩️ Dejarlas", "texto": True}],
     "mantenimiento": [{"verbo": "cambio", "etiqueta": "🛠 Lanzar arreglo"},
                       {"verbo": "ignoro", "etiqueta": "🔕 Ignorar", "texto": True}],
+    # las salidas concretas (tope, enlazar, sin-lectura) las añade abrir_no_converge según el caso
+    "no-converge": [{**_CAMBIOS, "etiqueta": "✏️ Otra cosa (dila)"}, {"verbo": "descarto", "etiqueta": "🗑 Descartar", "texto": True}],
 }
+NO_CONVERGE = "no-converge"
+SALIDAS = ("tope", "enlazar", "sin-lectura", "cambios")   # verbos de la puerta no-converge que dan una vuelta nueva
 
 
 def graves(puerta: dict) -> int:
@@ -207,8 +217,10 @@ def _revision(slug: str, eid: str | None, tipo: str) -> dict:
 
 
 def abrir(slug: str, eid: str | None = None, tipo: str | None = None, titulo: str = "", texto: str = "",
-          hallazgos: list | None = None, al_aprobar: str = "nada") -> dict:
-    """Abre la puerta de un encargo (la de su pipeline) o una suelta (mantenimiento: tipo + texto + hallazgos)."""
+          hallazgos: list | None = None, al_aprobar: str = "nada", opciones: list | None = None) -> dict:
+    """Abre la puerta de un encargo (la de su pipeline) o una suelta (mantenimiento: tipo + texto + hallazgos).
+    Con un encargo y tipo «no-converge» (solo desde abrir_no_converge) no es la puerta de la pipeline: no ejecuta nada
+    al aprobarse y trae sus propias opciones."""
     cfg = C.leer(slug) if slug != CARTERA else {"nombre": "Sistema"}
     enc, p, def_puerta = None, None, {}
     if eid:
@@ -217,7 +229,10 @@ def abrir(slug: str, eid: str | None = None, tipo: str | None = None, titulo: st
         # qué puerta es y qué ejecuta al aprobarse lo dice la PIPELINE, no encargo.json: ese fichero está en la carpeta
         # de trabajo de las etapas, y una etapa desviada podría cambiar «publicar» por otra acción
         def_puerta = p.get("puerta") or {}
-        tipo = def_puerta.get("tipo")
+        if tipo == NO_CONVERGE:   # nunca publica: de la pipeline solo toma a qué etapa se vuelve
+            def_puerta = {"rehacer": PL.escritura(p), "al_aprobar": "nada"}
+        else:
+            tipo, opciones = def_puerta.get("tipo"), None
         if not tipo:
             raise Rechazo(f"La pipeline {enc['pipeline']} no tiene puerta")
         if any(x.get("encargo") == eid for x in puertas()):
@@ -239,7 +254,7 @@ def abrir(slug: str, eid: str | None = None, tipo: str | None = None, titulo: st
         texto = f"🧭 Encargado: {len(rev['avisos'])} aviso(s)\n" + "\n".join(lineas) + "\n\n" + texto
     gid = f"g{int(time.time()):x}{secrets.token_hex(3)}"
     puerta = {"id": gid, "tipo": tipo, "cliente": slug, "encargo": eid, "pipeline": enc and enc["pipeline"],
-              "titulo": titulo, "texto": texto, "opciones": OPCIONES[tipo],
+              "titulo": titulo, "texto": texto, "opciones": opciones or OPCIONES[tipo],
               "al_aprobar": def_puerta.get("al_aprobar", "nada") if enc else al_aprobar,
               "rehacer": (def_puerta.get("rehacer") or enc["etapas"][-1]["id"]) if enc else None,
               "hallazgos": hallazgos or [], "revision": rev, "creada": B.ahora(), "estado": "abierta"}
@@ -254,6 +269,112 @@ def abrir(slug: str, eid: str | None = None, tipo: str | None = None, titulo: st
         except Exception:
             pass
     return puerta
+
+
+def _miles(n) -> str:
+    return f"{int(n):,}".replace(",", ".")
+
+
+def abrir_no_converge(slug: str, eid: str) -> dict:
+    """La puerta de una pieza que no converge. Todo sale del código: los motivos que apuntó el motor en
+    encargo.json (no_converge), las cifras de los informes y el tope de la ficha. No interpreta los informes: da un
+    extracto y dónde están enteros."""
+    enc = E.leer(slug, eid)
+    nc = enc.get("no_converge") or {}
+    motivos = nc.get("motivos") or []
+    codigos = {m.get("codigo") for m in motivos}
+    d = E.carpeta(slug, eid)
+    lim, n = nc.get("limites"), nc.get("palabras")
+    hay_lectura = (d / "lectura.md").exists()
+    l = [f"El texto no cierra: tras {nc.get('redacciones') or E.TOPE_REDACCIONES} redacciones siguen quedando cambios "
+         "obligatorios. No hay nada preparado para publicar; hace falta que decidas cómo se cierra.", "",
+         "Qué pide cada revisor:"]
+    l += [f"• {m.get('texto')}" for m in motivos]
+    if hay_lectura and "lectura" not in codigos:
+        nl = nc.get("lectura") or {}
+        if nl.get("obligatorios"):
+            l.append("• La revisión de lectura (lectura.md) pidió "
+                     + (f"{nl['obligatorios']} cambio(s) obligatorio(s)" if nl.get("dicho") else "cambios")
+                     + ", que ya se le pasaron al redactor en la reescritura")
+        else:
+            l.append("• La revisión de lectura (lectura.md) no pidió nada obligatorio")
+    if lim and "palabras" not in codigos:
+        l.append(f"• Tope de palabras: {_miles(lim['palabras'])} (margen hasta {_miles(lim['margen'])})"
+                 + (f"; el borrador tiene {_miles(n)}" if n is not None else ""))
+    l += ["", "Por qué chocan:"]
+    if "palabras" in codigos:
+        l.append("• Con todo lo pedido, el texto no cabe en el tope de palabras.")
+    if "redactor" in codigos:
+        l.append("• El redactor no ha podido aplicar todo lo obligatorio" + (" sin pasarse del tope" if lim else "")
+                 + ": lo explica en cambios-aplicados.md.")
+    if "bloqueo" in codigos:
+        l.append("• La preparación no pudo llevar el texto a la web: lo pendiente pide escribir cosas nuevas, y eso "
+                 "tendría que volver a verificarse.")
+    if "verificacion" in codigos:
+        l.append("• Tras la reescritura, la verificación de datos sigue encontrando cambios obligatorios"
+                 + (" (lo añadido para la lectura también se verifica)." if hay_lectura else "."))
+    if "lectura" in codigos:
+        l.append("• La revisión de lectura pide explicar más de lo que se ha podido meter en la reescritura.")
+    for nombre, titulo_x in (("verificacion.md", "Verificación"), ("lectura.md", "Lectura"), ("cambios-aplicados.md", "Redactor")):
+        x = _resumen_de(d, nombre, 700)
+        if x:
+            l += ["", f"— {titulo_x} ({nombre}), extracto —", x]
+    ops, salidas = [], []
+    if lim:
+        base = n if n is not None and n > lim["margen"] else int(lim["margen"] * 1.15)
+        nuevo = -(-base // 100) * 100
+        ops.append({"verbo": "tope", "etiqueta": f"⬆️ Subir el tope a {_miles(nuevo)}", "tope": nuevo})
+        salidas.append(f"⬆️ Subir el tope a {_miles(nuevo)} palabras (solo en esta pieza): se aplica todo lo pendiente.")
+    if hay_lectura:
+        ops.append({"verbo": "enlazar", "etiqueta": "🔗 Enlazar en vez de explicar"})
+        salidas.append("🔗 Enlazar en vez de explicar: lo que la lectura pide explicar y sigue pendiente sale del "
+                       "alcance; se trata al lector como quien ya lo conoce y se le da un enlace.")
+        ops.append({"verbo": "sin-lectura", "etiqueta": "📌 Solo lo de la verificación"})
+        salidas.append("📌 Solo lo de la verificación: se aplican sus cambios obligatorios y lo de la lectura queda "
+                       "como sugerencia (se publicará sabiendo que no se aplicó).")
+    salidas += ["✏️ Otra cosa: dime con tus palabras cómo cerrarlo.", "🗑 Descartar la pieza."]
+    l += ["", "Salidas (salvo descartar, cada una da UNA vuelta más de redacción y verificación; si tampoco cierra, "
+              "vuelve a ti):", *salidas,
+          "", f"📁 {d}", "📄 " + ", ".join(x for x in ("borrador.md", "verificacion.md", "lectura.md", "cambios-aplicados.md",
+                                                       "ficha.json") if (d / x).exists())]
+    cfg = C.leer(slug)
+    return abrir(slug, eid, tipo=NO_CONVERGE, titulo=f"{EMOJI[NO_CONVERGE]} No converge: {enc.get('nombre')} · {cfg['nombre']}",
+                 texto="\n".join(([f"{k}: {v}" for k, v in (enc.get("params") or {}).items()] + [""] if enc.get("params") else []) + l),
+                 opciones=ops + OPCIONES[NO_CONVERGE])
+
+
+def _salida_no_converge(puerta: dict, verbo: str, texto: str, firma: str) -> str:
+    """Ejecuta la salida elegida en una puerta no-converge: la apunta en la ficha (con lo que cambia: el tope, el
+    lector, el peso de la lectura) y lanza UNA vuelta nueva desde donde se escribe, sin repetir la revisión de lectura."""
+    slug, eid = puerta["cliente"], puerta["encargo"]
+    enc = E.leer(slug, eid)
+    nc = enc.get("no_converge") or {}
+    opcion = next((o for o in puerta["opciones"] if o["verbo"] == verbo), {})
+    campos = {}
+    if verbo == "tope":
+        campos = {"palabras_max": int(opcion["tope"]), "margen": int(opcion["tope"])}
+        orden = (f"Decisión de la persona: el tope de esta pieza sube a {opcion['tope']} palabras. Aplica TODOS los "
+                 "cambios obligatorios pendientes de los informes; ahora caben.")
+    elif verbo == "enlazar":
+        campos = {"lector_experto": True}
+        orden = ("Decisión de la persona: se trata al lector como quien ya conoce el tema. Lo que la revisión de lectura "
+                 "pide explicar y sigue pendiente NO se explica: sale del alcance y se resuelve con un enlace (una frase "
+                 "como mucho). Aplica los cambios obligatorios de la verificación y no pases del tope.")
+    elif verbo == "sin-lectura":
+        campos = {"lectura": "sugerencias"}
+        orden = ("Decisión de la persona: aplica solo los cambios obligatorios de la verificación. Lo que pide la "
+                 "revisión de lectura queda como sugerencia: aplica lo que quepa sin añadir afirmaciones y deja lo demás.")
+    else:
+        orden = "Decisión de la persona: " + texto
+    cuerpo = [orden]
+    if nc.get("informes"):
+        cuerpo += ["", "Informes completos (léelos enteros):", *nc["informes"]]
+    cuerpo += ["", f"Al terminar deja {E.carpeta(slug, eid) / 'cambios-aplicados.md'}: primera línea «PENDIENTES: N» "
+                   "(obligatorios que NO has podido aplicar; 0 si están todos) y debajo, cada cambio: aplicado o no y por qué."]
+    desde = puerta.get("rehacer") or enc["etapas"][-1]["id"]
+    E.rehacer_desde(slug, eid, desde, "\n".join(cuerpo), firma, accion="decision", notas=nc.get("notas"),
+                    saltar=nc.get("saltar"), ficha_campos=campos, apunte=orden)
+    return f"{opcion.get('etiqueta') or verbo}: se rehace desde {desde} (una vuelta nueva)"
 
 
 def refrescar(gid: str) -> dict:
@@ -367,7 +488,12 @@ def _aplicar(puerta: dict, firma: str) -> str:
     verbo, texto = dec["verbo"], dec.get("texto", "")
     slug, eid = puerta["cliente"], puerta.get("encargo")
     enc = E.leer(slug, eid) if eid else None
-    if verbo in ("acepto", "cambio", "algunas"):
+    if puerta["tipo"] == NO_CONVERGE and verbo in SALIDAS:
+        if not enc:
+            raise Rechazo("Esta puerta no tiene un encargo que rehacer")
+        resultado = _salida_no_converge(puerta, verbo, texto, firma)
+        enc = E.leer(slug, eid)
+    elif verbo in ("acepto", "cambio", "algunas"):
         accion = puerta.get("al_aprobar") or "nada"
         if puerta["tipo"] == "mantenimiento" and verbo == "cambio":
             accion = "pipeline:cambio-seo"
@@ -414,6 +540,8 @@ def _aplicar(puerta: dict, firma: str) -> str:
     elif verbo in ("rechazo", "descarto", "ignoro"):
         if enc:
             enc["estado"] = "descartado"
+            if puerta["tipo"] == NO_CONVERGE:   # se descarta a media pipeline: sus tarjetas siguientes no deben esperar
+                E.archivar_desde(slug, eid, (enc.get("no_converge") or {}).get("etapa") or "")
         resultado = "descartado" if verbo != "ignoro" else "ignorado"
     else:
         raise Rechazo(f"Verbo desconocido: {verbo}")

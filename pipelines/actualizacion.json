@@ -1,7 +1,7 @@
 {
   "id": "actualizacion",
   "nombre": "Actualizar una página",
-  "descripcion": "Mejorar una página que ya existe con lo que piden los datos.",
+  "descripcion": "Mejorar una página que ya existe con lo que piden los datos (lectura y verificación, con una sola reescritura).",
   "requiere": [
     "publicacion"
   ],
@@ -17,7 +17,8 @@
       "skill": "investigacion-a-fondo",
       "ejecutor": "hermes",
       "max_runtime": "60m",
-      "salida": "investigacion.md"
+      "salida": "investigacion.md",
+      "ficha": true
     },
     {
       "id": "redactar",
@@ -29,6 +30,15 @@
       "salida": "borrador.md"
     },
     {
+      "id": "revisar-lectura",
+      "titulo": "Revisión de lectura: {url}",
+      "perfil": "seo-editor",
+      "skill": "revision-lectura",
+      "ejecutor": "hermes",
+      "max_runtime": "45m",
+      "salida": "lectura.md"
+    },
+    {
       "id": "verificar",
       "titulo": "Verificar: {url}",
       "perfil": "seo-verificador",
@@ -37,15 +47,6 @@
       "max_runtime": "60m",
       "salida": "verificacion.md",
       "si_cambios": "redactar"
-    },
-    {
-      "id": "revisar-lectura",
-      "titulo": "Revisión de lectura: {url}",
-      "perfil": "seo-editor",
-      "skill": "revision-lectura",
-      "ejecutor": "hermes",
-      "max_runtime": "45m",
-      "salida": "lectura.md"
     },
     {
       "id": "preparar",

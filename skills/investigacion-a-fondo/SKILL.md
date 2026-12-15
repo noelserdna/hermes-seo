@@ -34,6 +34,16 @@ Etapa de una pipeline de hermes-seo (perfil habitual: `seo-investigador`).
    no escribirla (la puerta lo decidirá).
 6. Escribe `investigacion.md`: búsqueda principal y secundarias, fuentes (tabla), huecos, preguntas, ángulo, enlaces
    internos posibles y conceptos que el lector necesita antes.
+7. **Ficha de la pieza**: escribe también `ficha.json`. Es el acuerdo que leerán quien redacta, quien verifica y
+   quien revisa la lectura, para que no pidan cosas que chocan. Decide con el público de la web y el brief:
+   ```json
+   {"lector": {"quien": "a quién va, en una línea", "sabe": ["lo que se le da por sabido"]},
+    "explica": ["cada concepto que la pieza SÍ explica"],
+    "enlaza": ["cada concepto que solo se enlaza, con su URL si la tienes"],
+    "formato": "tutorial | guía | comparativa | referencia | opinión…"}
+   ```
+   Sé concreto: lo que no esté en `explica` no se podrá exigir después como explicación. El tope de palabras
+   (`palabras_max`, `margen`) lo añade el sistema desde la configuración de la web: no lo pongas tú.
 
 ## Al terminar
 Termina tu respuesta con una sola línea que resuma el resultado (la estación la usa como resumen de la tarjeta).
