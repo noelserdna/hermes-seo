@@ -85,6 +85,14 @@ def turno(slug: str, ahora: float | None = None) -> str:
     d = C.carpeta(slug)
     lineas = [f"## Estado real de {cfg.get('nombre') or slug} ({datetime.now().strftime('%d-%m %H:%M')}, se recalcula en cada turno)"]
 
+    try:   # lo primero, lo que necesita atención (un solo sitio: hseo_senales junta lo de todos los módulos)
+        atencion = _cargar("hseo_senales").bloque(slug, ahora)
+    except Exception:   # noqa: BLE001 — sin el bloque el estado sigue sirviendo
+        atencion = []
+    if atencion:
+        lineas.append("Necesita atención:")
+        lineas += [f"- {l}" for l in atencion]
+
     puertas = [p for p in PU.puertas(("abierta", "decidida", "error")) if p.get("cliente") == slug]
     if puertas:
         lineas.append("Puertas pendientes:")
@@ -103,7 +111,7 @@ def turno(slug: str, ahora: float | None = None) -> str:
 
     inc = [B.leer(f) or {} for f in sorted((d / "incidencias").glob("*.json"))] if (d / "incidencias").is_dir() else []
     vivas = [i for i in inc if i.get("estado") in ("viva", "avisada")]
-    if vivas:
+    if vivas and not atencion:   # con el bloque de arriba ya están dichas
         lineas.append("Incidencias vivas: " + "; ".join(f"{i.get('texto', '')[:80]} ({i.get('estado')})" for i in vivas[:4]))
 
     desde = ahora - DIAS_RECIENTE * 86400
@@ -159,6 +167,7 @@ def turno(slug: str, ahora: float | None = None) -> str:
 
 
 def cartera(ahora: float | None = None) -> str:
+    ahora = ahora or time.time()
     lineas = [f"## Estado real de la cartera ({datetime.now().strftime('%d-%m %H:%M')})", B.disco_linea()]
     lat = B.leer(B.home() / "latido.json")
     if isinstance(lat, dict) and lat.get("ts"):
@@ -180,6 +189,15 @@ def cartera(ahora: float | None = None) -> str:
             pass
         cifra = f"{r['actual']['clics']} clics / {r['actual']['impresiones']} impr. en 28 días" if r.get("hay_datos") else "sin datos"
         lineas.append(f"- {cfg.get('nombre') or slug}: {len(ps)} puerta(s), {len(marcha)} en marcha, {cifra}")
+        try:   # lo grave y lo que espera a una persona, dos líneas por web como mucho
+            SE = _cargar("hseo_senales")
+            urg = [s for s in SE.reunir(slug, ahora) if s["gravedad"] == "grave" or (s["toca_a"] == "persona" and s["fuente"] != "alta")]
+            for s in urg[:2]:
+                lineas.append(f"  {SE.MARCA[s['gravedad']]} {s['linea'][:170]}" + (" — LE TOCA A LA PERSONA" if s["toca_a"] == "persona" else ""))
+            if len(urg) > 2:
+                lineas.append(f"  … y {len(urg) - 2} más: hseo atencion {slug}")
+        except Exception:   # noqa: BLE001
+            pass
         for sg in _cargar("hseo_seguir").pendientes(slug):
             lineas.append(f"  📌 apuntado para cuando se cierre la puerta de {sg['encargo'] or sg['puerta']}: {sg['texto'][:160]}")
         at = B.leer(C.carpeta(slug) / "aterrizaje.json")

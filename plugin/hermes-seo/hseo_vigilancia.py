@@ -230,6 +230,13 @@ def detectar(slug: str, ahora: float | None = None) -> list:
         caida = _caida_clics(slug)
         if caida:
             out.append({"clase": "caida-clics", "recurso": "google", "arreglo": None, "texto": caida})
+    try:   # lo grave que ven los módulos fuera (la web publicada, la indexación): se avisa el mismo día, una vez
+        for s in _cargar("hseo_senales").externas(slug):
+            if s["gravedad"] == "grave":
+                out.append({"clase": "senal", "recurso": s["clave"], "arreglo": None, "texto": s["linea"].rstrip("."),
+                            **({"mano": s["orden"]} if s["toca_a"] == "persona" and s["orden"] else {})})
+    except Exception:   # noqa: BLE001 — un módulo de señales roto no para la vigilancia
+        pass
     for x in out:
         x["firma"] = _firma(x["clase"], x["recurso"])
     return out

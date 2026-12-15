@@ -46,7 +46,7 @@ B = _cargar("hseo_base")
 C = _cargar("hseo_clientes")
 PL = _cargar("hseo_pipelines")
 
-DEFECTO = {"datos": "0 6 * * *", "vigilancia": "*/5 * * * *", "parte": "30 10 * * 1", "radar": "30 7 * * 1", "metricas-semanales": "0 8 * * 1",
+DEFECTO = {"datos": "0 6 * * *", "web": "40 6 * * *", "indexacion": "20 6 * * *", "vigilancia": "*/5 * * * *", "parte": "30 10 * * 1", "radar": "30 7 * * 1", "metricas-semanales": "0 8 * * 1",
            "revision-mensual": "30 8 1 * *", "autoridad": "0 10 2 * *", "aterrizaje": "0 10 * * *"}
 SOLO_SI_SE_ACTIVA = {"visibilidad-ia": "0 9 1 * *"}   # mensual (cada quince días es ruido); coste externo: la activa la persona
 # vigencia: una pieza al día contra fuentes de hoy; solo con crons.vigencia (y la config «vigencia» de la web)
@@ -101,6 +101,13 @@ def plan(slug: str) -> list:
             at = _cargar("hseo_aterrizaje").estado(slug)
             if at and not at.get("completo"):
                 out.append({"nombre": "aterrizaje", "horario": horario, "orden": ["aterrizaje", "recordar", slug]})
+            continue
+        if nombre == "web":   # sin modelo: la foto diaria de la web publicada y su deriva; avisan las señales
+            out.append({"nombre": "web", "horario": horario, "orden": ["web", "foto", slug, "--callado"]})
+            continue
+        if nombre == "indexacion":   # sin modelo: el lote del día en Search Console; avisan las señales, no el cron
+            if "gsc" in C.capacidades(cfg):
+                out.append({"nombre": "indexacion", "horario": horario, "orden": ["indexacion", slug, "revisar", "--callado"]})
             continue
         if nombre == "vigencia":   # no es «lanzar»: el código elige la pieza del día y lanza su revisión
             out.append({"nombre": "vigencia", "horario": horario, "orden": ["vigencia", "dia", slug]})

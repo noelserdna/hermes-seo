@@ -16,10 +16,16 @@ Para agentes de IA (sin ejecutar JavaScript, como la mayoría de ellos):
 - llms.txt v2 (https://llmstxt.org/changes): que exista /llms.txt y que cada página enlace su versión Markdown
   (rel="alternate" type="text/markdown") y el llms.txt que la cubre (rel="describedby"), en <link> o en la cabecera
   Link; las URL enlazadas tienen que responder 200. La sección «Optional» ya no tiene significado especial: no se
-  comprueba.
+  comprueba. Todo esto es informativo: sirve a otros agentes y Google no lo pide, así que no cuenta como fallo.
+Sitemap y plantilla: fechas de cambio (lastmod) ausentes, futuras o idénticas en casi todas las URL; páginas enlazadas
+que responden 200 y no están en el sitemap; meta descripción repetida o igual al título; y una dirección inventada
+(/hseo-<aleatorio>, y una por prefijo de idioma), que tiene que dar 404 o 410.
+
+El informe va ordenado por gravedad: «Bloquea» (Google no puede indexar la página), «Resta», «Informativo» y «Para
+otros agentes (Google no lo pide)». Dentro de cada grupo, de más a menos casos.
 
 De cliente.json lee: url (o --sitio) y auditoria.rutas_privadas (lista opcional de prefijos de ruta detrás de
-login, cuyo 302 es lo esperado y no se revisan). Sitemap: --sitemap, o los de robots.txt más /sitemap-index.xml,
+login, cuyo 302 es lo esperado y no se revisan) e idiomas (para las direcciones inventadas). Sitemap: --sitemap, o los de robots.txt más /sitemap-index.xml,
 /sitemap.xml y /sitemap_index.xml (los que respondan).
 Imprime un informe en Markdown y lo guarda en clientes/<slug>/datos/auditoria/AAAA-MM-DD.md (o en --salida).
 """
@@ -178,7 +184,8 @@ def sitemaps_por_defecto(sitio):
 
 
 def urls_sitemap(iniciales):
-    pend, urls, vistos, leidos = list(iniciales), [], set(), []
+    """(URL del sitemap, sitemaps leídos, {url: lastmod})."""
+    pend, urls, vistos, leidos, lastmods = list(iniciales), [], set(), [], {}
     while pend:
         u = pend.pop()
         if u in vistos:
@@ -194,7 +201,29 @@ def urls_sitemap(iniciales):
             pend += locs
         else:
             urls += locs
-    return sorted(set(urls)), leidos
+            for bloque in re.findall(r"<url\b[^>]*>(.*?)</url>", xml, re.S):
+                loc = re.search(r"<loc>\s*([^<\s]+)\s*</loc>", bloque)
+                lm = re.search(r"<lastmod>\s*([^<\s]+)", bloque)
+                if loc:
+                    lastmods[html.unescape(loc.group(1))] = lm.group(1) if lm else ""
+    return sorted(set(urls)), leidos, lastmods
+
+
+# Gravedad de cada tipo de problema (por cómo empieza su nombre); lo que no figura aquí «resta».
+BLOQUEA = ("URL del sitemap que no responde 200", "noindex en una URL del sitemap", "X-Robots-Tag noindex/none",
+           "Canonical distinta de la URL del sitemap")
+INFORMATIVO = ("Fechas de cambio del sitemap", "Página enlazada que responde 200 y no está en el sitemap",
+               "Meta descripción repetida", "Meta descripción igual al título")
+OTROS_AGENTES = ("Sin /llms.txt", "Sin versión Markdown enlazada", "Sin rel=\"describedby\"", "Enlace de llms.txt v2")
+GRUPOS = (("bloquea", "Bloquea (Google no puede indexar la página)"), ("resta", "Resta"), ("informativo", "Informativo"),
+          ("agentes", "Para otros agentes (Google no lo pide)"))
+
+
+def gravedad(tipo):
+    for grupo, prefijos in (("bloquea", BLOQUEA), ("informativo", INFORMATIVO), ("agentes", OTROS_AGENTES)):
+        if tipo.startswith(prefijos):
+            return grupo
+    return "resta"
 
 
 def normalizar(href, base, host):
@@ -219,7 +248,7 @@ def main():
     salida = Path(x.salida) if x.salida else H.datos(x.cliente, "auditoria") / f"{H.hoy()}.md"
     host = urllib.parse.urlparse(sitio).netloc
 
-    urls, leidos = urls_sitemap(x.sitemap or sitemaps_por_defecto(sitio))
+    urls, leidos, lastmods = urls_sitemap(x.sitemap or sitemaps_por_defecto(sitio))
     if not urls:
         H.fallar(f"no encuentro ningún sitemap con URL en {sitio} (prueba con --sitemap)", 1)
     paginas, problemas = {}, collections.defaultdict(list)
@@ -235,7 +264,7 @@ def main():
         for u, st, cab, pg in ex.map(revisar, urls):
             paginas[u] = (st, cab, pg)
 
-    titulos = collections.defaultdict(list)
+    titulos, metas = collections.defaultdict(list), collections.defaultdict(list)
     alternativas, descritas = collections.defaultdict(list), collections.defaultdict(list)
     sin_markdown, sin_describedby = [], []
     entrantes = collections.Counter()
@@ -255,6 +284,10 @@ def main():
             problemas["Sin meta descripción"].append(u)
         elif not 70 <= len(pg.meta) <= 160:
             problemas["Meta descripción fuera de 70-160 caracteres"].append(f"{u} · {len(pg.meta)}")
+        if pg.meta and pg.meta.strip():
+            metas[" ".join(pg.meta.split())].append(u)
+            if " ".join(pg.meta.split()) == t:
+                problemas["Meta descripción igual al título"].append(u)
         if pg.h1 != 1:
             problemas["Número de H1 distinto de 1"].append(f"{u} · {pg.h1}")
         if pg.canonical and pg.canonical.rstrip("/") != u.rstrip("/"):
@@ -294,6 +327,9 @@ def main():
     for t, us in titulos.items():
         if t and len(us) > 1:
             problemas["Título duplicado"].append(f"«{t}»: " + ", ".join(us))
+    for m, us in metas.items():
+        if len(us) >= 3:
+            problemas["Meta descripción repetida en 3 páginas o más"].append(f"«{m[:60]}»: " + ", ".join(us[:8]) + (f" y {len(us) - 8} más" if len(us) > 8 else ""))
 
     # rutas detrás de login (auditoria.rutas_privadas): su 302 es lo esperado
     sin_revisar = sorted(n for n in enlaces_internos if n not in paginas
@@ -306,6 +342,18 @@ def main():
                 problemas["Enlace interno a una redirección temporal"].append(f"{n} → {st} {cab.get('Location') or cab.get('location') or ''}")
             elif st in (301, 308):
                 problemas["Enlace interno que pasa por una redirección (enlazar al destino)"].append(f"{n} → {cab.get('Location') or cab.get('location') or ''}")
+            elif st == 200 and "html" in (cab.get("Content-Type") or cab.get("content-type") or ""):
+                problemas["Página enlazada que responde 200 y no está en el sitemap"].append(n)
+
+    # sitemap y plantilla: fechas de cambio y una dirección inventada, que tiene que dar 404 (o 410)
+    W = H.cargar("hseo_web")
+    for aviso in W.avisos_lastmod({u: lastmods.get(u, "") for u in urls}, H.hoy()):
+        problemas["Fechas de cambio del sitemap (lastmod)"].append(aviso)
+    for inv in W.urls_inventadas(sitio, cfg.get("idiomas") or [], str(cfg.get("idioma") or "")):
+        st, cab, _ = pedir(inv, cuerpo=False)
+        if st not in (404, 410, 0):
+            problemas["Una dirección que no existe no da 404 (Google puede contarla como página)"].append(
+                f"{inv} → {st} {cab.get('Location') or cab.get('location') or ''}".strip())
 
     # robots.txt: bots de buscadores y de IA con toda la web cerrada
     st_robots, _, robots = pedir(f"{sitio}/robots.txt")
@@ -335,14 +383,27 @@ def main():
     lineas = [f"# Auditoría técnica · {H.hoy()}", "",
               f"Sitio: {sitio} · {len(urls)} URL en el sitemap ({', '.join(leidos)}) · "
               f"{len(enlaces_internos)} enlaces internos distintos.", ""]
+    por_grupo = collections.defaultdict(list)
+    for tipo, items in problemas.items():
+        por_grupo[gravedad(tipo)].append((tipo, items))
     if not problemas:
         lineas.append("Sin problemas detectados.")
-    for tipo, items in sorted(problemas.items(), key=lambda kv: -len(kv[1])):
-        lineas.append(f"## {tipo} ({len(items)})")
-        lineas += [f"- {i}" for i in items[:40]]
-        if len(items) > 40:
-            lineas.append(f"- … y {len(items) - 40} más")
-        lineas.append("")
+    else:   # lo informativo y lo de otros agentes no cuenta como fallo
+        cuenta = lambda g: sum(len(i) for _, i in por_grupo[g])   # noqa: E731
+        lineas += [f"Bloquea: {cuenta('bloquea')} · Resta: {cuenta('resta')} · Informativo: {cuenta('informativo')} · "
+                   f"Para otros agentes: {cuenta('agentes')}.", ""]
+        if not por_grupo["bloquea"] and not por_grupo["resta"]:
+            lineas += ["Sin problemas que bloqueen o resten.", ""]
+    for grupo, titulo in GRUPOS:
+        if not por_grupo[grupo]:
+            continue
+        lineas += [f"## {titulo}", ""]
+        for tipo, items in sorted(por_grupo[grupo], key=lambda kv: -len(kv[1])):
+            lineas.append(f"### {tipo} ({len(items)})")
+            lineas += [f"- {i}" for i in items[:40]]
+            if len(items) > 40:
+                lineas.append(f"- … y {len(items) - 40} más")
+            lineas.append("")
     texto = "\n".join(lineas)
     salida.parent.mkdir(parents=True, exist_ok=True)
     salida.write_text(texto)

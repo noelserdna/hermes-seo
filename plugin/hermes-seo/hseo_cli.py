@@ -307,6 +307,11 @@ def main(argv=None) -> int:
     x.add_argument("--excepcion", action="store_true")
     sub.add_parser("vueltas")
     x = sub.add_parser("vigilancia"); x.add_argument("cliente"); x.add_argument("--ciclo", action="store_true")
+    x = sub.add_parser("atencion"); x.add_argument("cliente")
+    x = sub.add_parser("web"); x.add_argument("accion", choices=("ver", "deriva", "cifras", "senales", "foto", "aceptar"))
+    x.add_argument("cliente"); x.add_argument("args", nargs=argparse.REMAINDER)
+    x = sub.add_parser("indexacion"); x.add_argument("cliente")
+    x.add_argument("accion", nargs="?", default="ver", choices=("ver", "revisar", "mirar", "pedida")); x.add_argument("args", nargs=argparse.REMAINDER)
     x = sub.add_parser("quieto"); x.add_argument("--esperar", metavar="MINUTOS"); x.add_argument("--json", action="store_true")
     sub.add_parser("cuaderno").add_argument("accion", choices=("apuntar", "contadores"))
     x = sub.add_parser("novedad"); x.add_argument("accion", choices=("recoger", "proponer", "descartar")); x.add_argument("args", nargs="*")
@@ -479,6 +484,12 @@ def main(argv=None) -> int:
                 if not (a.pagina and a.hecho):
                     raise Rechazo('uso: hseo wiki apuntar <cliente> <página> "<hecho>" --fuente <procedencia> [--sustituye …] [--conflicto …]')
                 print("🧠 " + WK.apuntar(a.cliente, a.pagina, a.hecho, a.fuente, a.sustituye, a.conflicto))
+        elif a.cmd == "indexacion":   # ver y pedida solo leen o apuntan; revisar (el lote del día) es del cron
+            sys.exit(_cargar("hseo_indexacion").main([a.accion, a.cliente, *a.args]))
+        elif a.cmd == "web":   # la web publicada: ver, deriva y cifras solo leen; foto es del cron; aceptar cambia la referencia
+            sys.exit(_cargar("hseo_web").main([a.accion, a.cliente, *a.args], quien()))
+        elif a.cmd == "atencion":   # solo lee: lo que necesita atención en la web, por gravedad
+            sys.exit(_cargar("hseo_senales").main(["ver", a.cliente]))
         elif a.cmd == "quieto":   # solo mira: 0 = todo parado, 1 = hay algo en marcha (lo lista)
             sys.exit(_cargar("hseo_quieto").main((["--esperar", a.esperar] if a.esperar else []) + (["--json"] if a.json else [])))
         elif a.cmd == "hechos":

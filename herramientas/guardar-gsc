@@ -25,10 +25,7 @@ import datetime as dt
 import importlib.util
 import json
 import os
-import subprocess
 import sys
-import time
-import urllib.request
 from pathlib import Path
 
 _s = importlib.util.spec_from_file_location("hseo_herramientas", Path(__file__).resolve().parent / "_comun.py")
@@ -38,30 +35,8 @@ ERR = "GSC_ERROR "
 LIMITE = 100   # filas por día de consulta×página y de página
 
 
-class Cliente:
-    def __init__(self, url, sitio, token):
-        self.url, self.sitio, self.token, self.sesion, self.n = url, sitio, token, None, 0
-
-    def rpc(self, metodo, params=None, notificacion=False):
-        cab = {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json",
-               "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-11-25",
-               "User-Agent": H.UA}
-        if self.sesion:
-            cab["Mcp-Session-Id"] = self.sesion
-        cuerpo = {"jsonrpc": "2.0", "method": metodo, "params": params or {}}
-        if not notificacion:
-            self.n += 1
-            cuerpo["id"] = self.n
-        r = urllib.request.urlopen(urllib.request.Request(self.url, json.dumps(cuerpo).encode(), cab), timeout=120)
-        self.sesion = r.headers.get("Mcp-Session-Id") or self.sesion
-        texto = r.read().decode()
-        if notificacion or not texto.strip():
-            return None
-        datos = json.loads(texto) if texto.lstrip().startswith("{") else next(
-            json.loads(l[5:]) for l in texto.splitlines() if l.startswith("data:"))
-        if "error" in datos:
-            raise RuntimeError(datos["error"].get("message"))
-        return datos["result"]
+class Cliente(H.ClienteMCP):
+    """El cliente JSON-RPC es el común (`_comun.ClienteMCP`); aquí solo queda la tool de rendimiento."""
 
     def rendimiento(self, dia, agrupar, limite=LIMITE):
         r = self.rpc("tools/call", {"name": "rendimiento_busqueda", "arguments": {
@@ -73,30 +48,10 @@ class Cliente:
 
 
 def leer_token(perfil, nombre):
-    base = Path.home() / ".hermes"
-    carpeta = base if perfil == "default" else base / "profiles" / perfil
-    archivo = carpeta / "mcp-tokens" / f"{nombre}.json"
-    if not archivo.exists():
-        H.fallar(f"no hay token de Search Console en {archivo}: conecta con «hermes -p {perfil} mcp login {nombre}»",
-                 3, ERR)
-    d = json.loads(archivo.read_text())
-    if d.get("expires_at", 0) < time.time() + 300:
-        for intento in (1, 2):   # 15-11: la renovación falló una vez a las 06:00 y horas después funcionó sola
-            try:
-                subprocess.run(["hermes", "-p", perfil, "mcp", "test", nombre], capture_output=True, timeout=180)
-            except (OSError, subprocess.SubprocessError):
-                pass
-            d = json.loads(archivo.read_text())
-            if d.get("expires_at", 0) >= time.time() + 60 or intento == 2:
-                break
-            time.sleep(int(os.environ.get("HSEO_GSC_ESPERA", "20")))
-        if d.get("expires_at", 0) < time.time() + 60:
-            H.fallar(f"el acceso a Search Console ha caducado: hay que reconectar (hermes -p {perfil} mcp login {nombre})",
-                     3, ERR)
-    if not d.get("access_token"):
-        H.fallar(f"el token de {archivo} no tiene access_token", 3, ERR)
-    H._CLAVES_VISTAS.append(d["access_token"])
-    return d["access_token"]
+    try:
+        return H.token_mcp(perfil, nombre)
+    except H.AccesoCaido as e:
+        H.fallar(str(e), 3, ERR)
 
 
 def filas(res):

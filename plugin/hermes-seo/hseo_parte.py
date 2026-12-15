@@ -307,6 +307,13 @@ def generar(slug: str, ahora: float | None = None) -> dict:
         pass
     freno = _freno()
     omitidas: list = []
+    atencion = []
+    try:   # lo que ven los módulos (la web publicada, la indexación) y las puertas que no se pueden aprobar
+        atencion = [{"gravedad": s["gravedad"], "linea": s["linea"], "orden": s["orden"], "toca_a": s["toca_a"]}
+                    for s in _cargar("hseo_senales").reunir(slug)
+                    if s["gravedad"] != "info" and s["fuente"] not in ("incidencias", "alta", "encargos")]
+    except Exception:   # noqa: BLE001
+        pass
     observa = bool((cfg.get("politicas") or {}).get("solo_observar"))   # solo se mide: ni propuestas ni «no tocar»
     props = [] if observa else propuestas(slug, r, sin_gsc, freno, omitidas)
     if observa:
@@ -329,13 +336,24 @@ def generar(slug: str, ahora: float | None = None) -> dict:
             "aplazados": _aplazados(slug),
             "incidencias": [{"texto": i.get("texto", ""), "desde": str(i.get("creada", ""))[:10], "mano": i.get("mano", "")} for i in vivas],
             "sin_gsc": sin_gsc, "arranque": dias_datos if r.get("hay_datos") and dias_datos < DIAS_ARRANQUE else None,
-            "solo_observar": observa, "propuestas": props}
+            "atencion": atencion, "indexacion": _linea_indexacion(slug), "solo_observar": observa, "propuestas": props}
+
+
+def _linea_indexacion(slug: str) -> str:
+    try:
+        return _cargar("hseo_indexacion").linea(slug)
+    except Exception:   # noqa: BLE001 — sin el módulo o sin datos, el parte no lleva esa línea
+        return ""
 
 
 def texto(parte: dict) -> str:
     l = [f"📊 Parte de la semana · {parte['nombre']}"]
     for i in parte.get("incidencias") or []:   # lo roto va lo primero: un aviso suelto se pierde
         l.append(f"🔴 Sin resolver desde el {i['desde']}: {i['texto']}." + (f" Hace falta tu mano: {i['mano']}." if i.get("mano") else ""))
+    for s in (parte.get("atencion") or [])[:6]:   # después, lo que necesita atención (grave antes que aviso)
+        l.append(("🔴 " if s.get("gravedad") == "grave" else "🟠 ") + s["linea"] + (" Te toca a ti." if s.get("toca_a") == "persona" else ""))
+    if len(parte.get("atencion") or []) > 6:
+        l.append(f"… y {len(parte['atencion']) - 6} más: hseo atencion {parte['web']}")
     c = parte.get("cifras")
     w = parte.get("web_propia") or {}
     google = ""
@@ -361,6 +379,8 @@ def texto(parte: dict) -> str:
         l.append(google)
     if parte.get("ia_google"):
         l.append(_cargar("hseo_ia_google").linea(parte["ia_google"]))
+    if parte.get("indexacion"):
+        l.append(parte["indexacion"])
     g = parte.get("google") or {}
     if g.get("aviso"):
         l.append(f"⚠️ {g['aviso']}")

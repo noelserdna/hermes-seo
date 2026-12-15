@@ -48,7 +48,7 @@ LECTURA = {"ls", "cat", "head", "tail", "grep", "egrep", "rg", "wc", "jq", "sort
            "cd", "test", "[", "shasum", "sha256sum", "md5sum", "dig", "host", "whois"}
 GIT_LECTURA = {"log", "show", "diff", "status", "blame", "describe", "rev-parse", "ls-files", "shortlog", "grep"}
 HSEO_SOLA = {"novedad", "mejora", "cuaderno", "ia", "vigencia", "aterrizaje", "gestion", "tanda", "wiki", "preguntar", "ordenar", "vueltas", "vigilancia", "parte", "propuesta", "retirar", "clientes", "estado", "encargos", "encargo", "puertas", "puerta", "pipelines", "plan", "lanzar", "reintentar",
-             "leccion", "lecciones", "datos", "preguntas", "mcp", "quieto", "texto", "hechos"}
+             "leccion", "lecciones", "datos", "preguntas", "mcp", "quieto", "texto", "hechos", "atencion", "indexacion", "web"}
 HSEO_APROBAR = {"alta", "config", "pausar", "reanudar", "modelos", "contacto", "correo"}
 # El encargado (que puede recibir texto de terceros: webs, correos) solo usa estas herramientas; cualquier otra se
 # bloquea (el hook va con matcher ".*"). La coordinadora no tiene esta lista: es «ojos y manos en todo».
@@ -142,13 +142,13 @@ def cliente_de(args: list) -> str | None:
         pos.append(a)
     if sub in ("estado", "puertas"):
         return pos[0] if pos else None
-    if sub == "hechos":
+    if sub in ("hechos", "atencion", "indexacion"):
         return pos[0] if pos else None
     if sub in ("quieto", "texto"):   # consultas sin web: quieto mira todas; texto lee un fichero
         return None
     if sub in ("contacto", "encargos", "encargo", "lanzar", "reintentar", "config", "pausar", "reanudar", "leccion", "parte", "propuesta", "retirar", "vigilancia", "preguntar", "ordenar"):
         return pos[0] if pos else None
-    if sub in ("datos", "tanda", "wiki", "gestion", "aterrizaje", "ia", "vigencia"):
+    if sub in ("datos", "tanda", "wiki", "gestion", "aterrizaje", "ia", "vigencia", "web"):
         return pos[1] if len(pos) > 1 else None
     if sub == "plan":
         return pos[1] if len(pos) > 1 else None
@@ -174,6 +174,10 @@ def orden_hseo(args: list) -> str | None:
         if not lectura_global and cli != AMBITO:
             return f"solo puede actuar sobre {AMBITO}"
     texto = " ".join(args)
+    if sub == "web" and args[1:2] == ["foto"]:
+        return "hseo web foto sale a leer toda la web: lo hace solo el cron de cada día (ver, deriva y cifras sí)"
+    if sub == "indexacion" and args[2:3] == ["revisar"]:
+        return "hseo indexacion … revisar es el lote diario y gasta inspecciones de Search Console: lo hace solo el cron (ver, mirar y pedida sí)"
     if sub in ("parte", "vigilancia") and {"--enviar", "--rehacer", "--ciclo"} & set(args):
         return f"hseo {sub} con esa opción genera y envía: lo hace solo el cron (sin opción, consulta)"
     if sub in HSEO_SOLA:
@@ -182,6 +186,9 @@ def orden_hseo(args: list) -> str | None:
             return None
         if sub == "aterrizaje" and args[1:2] in (["omitir"], ["empezar"]):
             APROBAR.append(f"hseo {' '.join(args)[:200]}")
+            return None
+        if sub == "web" and args[1:2] == ["aceptar"]:   # dar por bueno lo que hay deja de avisar: lo decide la persona
+            APROBAR.append(f"Dar por bueno el estado actual de la web de {cli} (deja de avisar de esos cambios): hseo {' '.join(args)[:200]}")
             return None
         if sub == "hechos" and args[2:3] and args[2] in ("poner", "quitar"):   # los hechos de la web los fija la persona
             APROBAR.append(f"hseo {' '.join(args)[:200]}")

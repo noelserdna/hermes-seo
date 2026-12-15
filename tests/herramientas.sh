@@ -313,6 +313,15 @@ echo "$out" | grep -q "$B/a/ → $B/a.md → 404" && ok "auditoria-web: llms.txt
 echo "$out" | sed -n '/Sin versión Markdown enlazada/,/^$/p' | grep -q -- "- $B/b/" && ! echo "$out" | sed -n '/Sin versión Markdown enlazada/,/^$/p' | grep -q -- "- $B/$" && ok "auditoria-web: llms.txt v2 por cabecera Link (portada) y por <link> (A); B sin ellos" || bad "auditoria-web rel alternate ($out)"
 echo "$out" | grep -q "Sin /llms.txt" && bad "auditoria-web: /llms.txt existe" || ok "auditoria-web: /llms.txt existe y no se avisa"
 si "auditoria-web deja su informe en datos/auditoria/" "grep -q 'Auditoría técnica' $D/datos/auditoria/$HOY.md"
+nl() { echo "$out" | grep -n -m1 -- "$1" | cut -d: -f1; }
+[ -n "$(nl '^## Bloquea')" ] && [ "$(nl '^## Bloquea')" -lt "$(nl '^## Resta')" ] && [ "$(nl '^## Resta')" -lt "$(nl '^## Informativo')" ] && [ "$(nl '^## Informativo')" -lt "$(nl '^## Para otros agentes')" ] \
+  && [ "$(nl '^### X-Robots-Tag noindex')" -lt "$(nl '^## Resta')" ] && [ "$(nl '^### Enlace interno roto')" -gt "$(nl '^## Resta')" ] && [ "$(nl '^### Enlace interno roto')" -lt "$(nl '^## Informativo')" ] \
+  && ok "auditoria-web: el informe va por gravedad (bloquea, resta, informativo, otros agentes)" || bad "auditoria-web por gravedad ($out)"
+[ "$(nl '^### Sin versión Markdown enlazada')" -gt "$(nl '^## Para otros agentes')" ] && [ "$(nl '^### Enlace de llms.txt v2')" -gt "$(nl '^## Para otros agentes')" ] && echo "$out" | grep -q '^Bloquea: [0-9]* · Resta: [0-9]* · Informativo: [0-9]* · Para otros agentes: [0-9]*\.$' \
+  && ok "auditoria-web: lo de llms.txt es informativo para otros agentes y se cuenta aparte" || bad "auditoria-web llms informativo ($out)"
+[ "$(nl '^### Meta descripción repetida')" -gt "$(nl '^## Informativo')" ] && [ "$(nl '^### Fechas de cambio del sitemap')" -gt "$(nl '^## Informativo')" ] && echo "$out" | grep -q "ninguna URL del sitemap lleva fecha de cambio" \
+  && ok "auditoria-web: meta repetida y sitemap sin lastmod, informativos" || bad "auditoria-web sitemap y plantilla ($out)"
+echo "$out" | grep -q "no da 404" && bad "auditoria-web: una dirección inventada da 404 y no se avisa" || ok "auditoria-web: una dirección inventada da 404 y no se avisa"
 $C config prueba auditoria.rutas_privadas '[]' >/dev/null 2>&1
 corre "$HT/auditoria-web" --cliente prueba --sitio "$B" --sitemap "$B/sitemap-0.xml" --salida "$T/aud.md"
 echo "$out" | grep -q "$B/privado/x → 302" && [ -f "$T/aud.md" ] && ok "auditoria-web sin rutas privadas avisa del 302, con --sitemap y --salida" || bad "auditoria-web --sitemap ($out)"
