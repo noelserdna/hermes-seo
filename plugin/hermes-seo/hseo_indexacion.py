@@ -253,7 +253,21 @@ def sincronizar(slug: str, estado: dict, urls, hoy: date) -> int:
 
 def _urls_web(slug: str, cfg: dict) -> set:
     """Las URL del sitemap de la web (sale a la red: solo desde `revisar`). Vacío si no se pudo leer."""
-    return _cargar("hseo_datos").urls_sitemap(conf(cfg)["sitemap"])
+    D = _cargar("hseo_datos")
+    urls = D.urls_sitemap(conf(cfg)["sitemap"])
+    if urls or (cfg.get("indexacion") or {}).get("sitemap"):   # uno escrito a mano se respeta aunque falle
+        return urls
+    # sin sitemap.xml: los que anuncia robots.txt y los nombres habituales (DesarrolloMCP lo llama sitemap-index.xml)
+    sitio = str(cfg.get("url") or "").rstrip("/")
+    try:
+        anunciados = re.findall(r"(?im)^\s*sitemap:\s*(\S+)", D._leer_url(f"{sitio}/robots.txt"))
+    except Exception:   # noqa: BLE001
+        anunciados = []
+    for candidato in list(dict.fromkeys(anunciados + [f"{sitio}/sitemap-index.xml", f"{sitio}/sitemap_index.xml"])):
+        urls = D.urls_sitemap(candidato)
+        if urls:
+            return urls
+    return set()
 
 
 # ── el lote del día ──────────────────────────────────────────────────────────────────────────────────────────────────
