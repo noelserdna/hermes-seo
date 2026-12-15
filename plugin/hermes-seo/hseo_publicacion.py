@@ -71,8 +71,12 @@ def _leer_publicacion(slug: str, eid: str) -> tuple:
     if pub.get("contenido"):
         f = (d / pub["contenido"]).resolve()
         if not str(f).startswith(str(d.resolve())) or not f.exists():
-            raise Rechazo(f"No encuentro el contenido {pub['contenido']}")
-        meta, cuerpo = separar_cabecera(f.read_text())
+            # un cambio técnico no tiene borrador: si la preparación apuntó uno que no existe, se ignora (pasó el 15-12-2026)
+            if pub.get("tipo") != "cambio-tecnico" or not str(f).startswith(str(d.resolve())):
+                raise Rechazo(f"No encuentro el contenido {pub['contenido']}")
+            pub.pop("contenido", None)
+        else:
+            meta, cuerpo = separar_cabecera(f.read_text())
     return pub, meta, cuerpo
 
 

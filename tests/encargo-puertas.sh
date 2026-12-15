@@ -103,7 +103,7 @@ for e in revisar-lectura verificar; do bash "$ROOT/etapa.sh" web "$EID" "$e" >/d
 bash "$ROOT/etapa.sh" web "$EID" preparar >/dev/null
 GID2=$(bash "$ROOT/etapa.sh" web "$EID" comprobar | tail -1 | jq -r '.puerta // empty')
 si "segunda ronda: nueva puerta" "[ -n '$GID2' ] && [ '$GID2' != '$GID' ]"
-python3 - "$GID2" <<PY && ok "sin una publicación válida (aviso grave) no se aprueba; forzada, el notario da error visible" || bad "publicar sin adaptador"
+python3 - "$GID2" <<PY && ok "sin una publicación válida (aviso grave) no se aprueba; forzada, el notario da error visible; la puerta fallida se puede reabrir" || bad "publicar sin adaptador"
 exec(open("$T/py").read())
 g = sys.argv[1]
 assert PU.graves(PU.leer(g)) and rechaza(lambda: PU.decidir(g, "acepto", "", "ana", "telegram", "111"))
@@ -111,6 +111,9 @@ PU.decidir(g, "acepto", "", "ana", "local", PU.getpass.getuser(), {"forzado": "p
 assert rechaza(lambda: PU.firmar(g))
 p = PU.leer(g)
 assert p["estado"] == "error" and "publicacion.json" in p["error"], p
+r = PU.reabrir(g)
+assert r["estado"] == "abierta" and "decision" not in r and "error" not in r and r["errores_previos"][0]["error"], r
+assert rechaza(lambda: PU.reabrir(g))   # solo se reabre la que falló
 PY
 si "puertas.jsonl registra la firma" "grep -q '\"verbo\": \"cambios\"' $HERMES_SEO_HOME/clientes/web/puertas.jsonl"
 

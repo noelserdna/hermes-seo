@@ -444,6 +444,21 @@ def deshacer(gid: str, persona: str) -> dict:
         return puerta
 
 
+def reabrir(gid: str) -> dict:
+    """Una puerta que falló al ejecutarse (estado «error») vuelve a estar abierta, sin decisión ni códigos: se reenvía
+    por su canal y la persona decide otra vez. Para cuando ya se arregló lo que falló. Solo en local."""
+    with B.cerrojo("puertas"):
+        puerta = leer(gid)
+        if puerta.get("estado") != "error":
+            raise Rechazo("Solo se reabre una puerta que falló al ejecutarse (estado «error»)")
+        puerta["estado"] = "abierta"
+        puerta["errores_previos"] = (puerta.get("errores_previos") or []) + [{"error": puerta.get("error"), "en": puerta.get("error_at")}]
+        for k in ("decision", "firmar_en", "correo", "error", "error_at"):
+            puerta.pop(k, None)
+        B.escribir(indice(gid), puerta)
+        return puerta
+
+
 def marcar(gid: str, **campos) -> dict:
     """Campos de presentación de un canal (mensaje de Telegram…)."""
     with B.cerrojo("puertas"):
@@ -679,6 +694,7 @@ def main(argv=None) -> int:
     dl = sub.add_parser("decidir-local"); dl.add_argument("puerta"); dl.add_argument("verbo"); dl.add_argument("texto", nargs="?", default="")
     dl.add_argument("--forzar", default="")
     dh = sub.add_parser("deshacer"); dh.add_argument("puerta"); dh.add_argument("persona")
+    ra = sub.add_parser("reabrir"); ra.add_argument("puerta")
     sub.add_parser("firmar").add_argument("puerta")
     sub.add_parser("vencidas")
     x = ap.parse_args(argv)
@@ -693,6 +709,8 @@ def main(argv=None) -> int:
         elif x.cmd == "decidir-local":
             p = decidir_local(x.puerta, x.verbo, x.texto, x.forzar)
             print(f"Firmada por {p['firma']}: {p['resultado']}")
+        elif x.cmd == "reabrir":
+            print(f"Reabierta: {reabrir(x.puerta)['titulo']}")
         elif x.cmd == "deshacer":
             deshacer(x.puerta, x.persona); print("deshecha")
         elif x.cmd == "firmar":

@@ -288,4 +288,22 @@ corre(); assert len(enviados) == 2                                          # y 
 avisos = [json.loads(l) for l in (Path(os.environ["HERMES_SEO_HOME"]) / "contadores.jsonl").read_text().splitlines()]
 assert [a["tipo"] for a in avisos if a["clase"] == "aviso" and a.get("canal") == "telegram"] == ["resultado", "resultado"], avisos
 PY
+
+# ── un cambio técnico cuya ficha apunta a un borrador que no existe (pasó el 15-12-2026): no es motivo de fallo ──
+python3 - "$ROOT" <<'PY' && ok "cambio técnico con «contenido» inexistente: se ignora; en un artículo sigue siendo un fallo; nunca sale de la carpeta" || bad "contenido inexistente"
+import importlib.util, json, os, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("hseo_publicacion", Path(sys.argv[1]) / "plugin/hermes-seo/hseo_publicacion.py")
+P = importlib.util.module_from_spec(spec); sys.modules["hseo_publicacion"] = P; spec.loader.exec_module(P)
+d = Path(os.environ["HERMES_SEO_HOME"]) / "clientes/ajena/encargos/tec1"; d.mkdir(parents=True)
+(d / "publicacion.json").write_text(json.dumps({"tipo": "cambio-tecnico", "contenido": "borrador.md", "pr": "https://x/pull/1"}))
+pub, meta, cuerpo = P._leer_publicacion("ajena", "tec1")
+assert "contenido" not in pub and cuerpo == "", pub
+for mal in ({"tipo": "nuevo", "contenido": "borrador.md"}, {"tipo": "cambio-tecnico", "contenido": "../../cliente.json"}):
+    (d / "publicacion.json").write_text(json.dumps(mal))
+    try:
+        P._leer_publicacion("ajena", "tec1"); raise SystemExit(1)
+    except P.Rechazo:
+        pass
+PY
 exit $fail
