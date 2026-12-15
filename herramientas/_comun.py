@@ -203,10 +203,30 @@ def token_mcp(perfil: str, nombre: str) -> str:
 class ClienteMCP:
     """Cliente JSON-RPC mínimo (MCP Streamable HTTP) con token Bearer. `sitio` es la propiedad de Search Console."""
 
-    def __init__(self, url, sitio, token):
+    def __init__(self, url, sitio, token, renovar=None):
+        """`renovar()` devuelve el token vigente: con un 401 se vuelve a leer UNA vez por llamada y se repite (otro
+        proceso pudo renovarlo a mitad de un lote y el anterior deja de valer; pasó el 15-12-2026)."""
         self.url, self.sitio, self.token, self.sesion, self.n = url, sitio, token, None, 0
+        self.renovar = renovar
 
     def rpc(self, metodo, params=None, notificacion=False):
+        import urllib.error
+        try:
+            return self._rpc(metodo, params, notificacion)
+        except urllib.error.HTTPError as e:
+            if e.code != 401 or not self.renovar:
+                raise
+            nuevo = self.renovar()
+            if not nuevo or nuevo == self.token:
+                raise
+            self.token, self.sesion = nuevo, None
+            if metodo != "initialize":   # la sesión era del token viejo: se abre otra antes de repetir
+                self._rpc("initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
+                                         "clientInfo": {"name": "hermes-seo", "version": "0.1"}})
+                self._rpc("notifications/initialized", None, True)
+            return self._rpc(metodo, params, notificacion)
+
+    def _rpc(self, metodo, params=None, notificacion=False):
         import urllib.request
         cab = {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json",
                "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-11-25",

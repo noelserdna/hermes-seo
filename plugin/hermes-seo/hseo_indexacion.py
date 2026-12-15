@@ -343,7 +343,12 @@ def _inspector_real(slug: str, cfg: dict):
         token = H.token_mcp(bus.get("gsc_perfil") or "seo-analista", bus.get("gsc_mcp_nombre") or "seo")
     except H.AccesoCaido as e:
         raise SinAcceso(str(e))
-    cliente = H.ClienteMCP(url, sitio, token)
+    def renovar():   # con un 401 a mitad del lote: el token vigente (otro proceso pudo renovarlo)
+        try:
+            return H.token_mcp(bus.get("gsc_perfil") or "seo-analista", bus.get("gsc_mcp_nombre") or "seo")
+        except H.AccesoCaido:
+            return None
+    cliente = H.ClienteMCP(url, sitio, token, renovar)
     try:
         cliente.iniciar("hermes-seo-indexacion")
     except Exception as e:   # noqa: BLE001
