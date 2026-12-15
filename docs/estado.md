@@ -373,3 +373,6 @@ Al instalar: `limites` de DesarrolloMCP (`{"palabras": 1800, "margen": 2000}`); 
 `dmcp-*` el párrafo de reescritura. Pendiente: `volver.sh` no consulta `quieto`; la segunda vuelta de `comprobar` sigue
 yendo a la puerta de publicar con aviso grave. Sin verificar en el servidor: `gateway-starts.log`, el esquema de
 `cron/executions.db` y los campos de `kanban list --json` en Hermes 1.0.2; nada probado con un modelo real.
+
+## 15-12: política «solo observación»
+`politicas.solo_observar: true` (commit `0a09d36`): la web solo se mide. El parte no propone (`hseo_parte.generar`), `hseo_pipelines.politicas` rechaza cualquier lanzamiento salvo excepción, y el resumen de la web lo dice. Prueba en `tests/parte.sh`. Primera web: colonia.dev (también con `crons` radar, autoridad y revision-mensual a `null`). Pendiente de decidir: que en este modo el parte calle lo aplazado del alta y el aviso del informe de IA de Google.
